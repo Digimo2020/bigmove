@@ -1,0 +1,353 @@
+/* BigMove window logic. Python does the copying; this file only shows it. */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const body = document.body;
+  const root = document.documentElement;
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const state = { src: null, dst: null, info: null, timer: null, speeds: [], peak: 0,
+                  lastRecentKey: "", lastDone: 0, packetClock: 0, lastFrame: 0 };
+  let api = null;
+
+  // ---------- formatting ----------
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  function bytes(n, digits) {
+    if (!n || n < 1) return "0 B";
+    let i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+    const v = n / Math.pow(1024, i);
+    const d = digits ?? (v >= 100 || i === 0 ? 0 : v >= 10 ? 1 : 2);
+    return v.toFixed(d) + " " + units[i];
+  }
+  function duration(s) {
+    if (s == null || !isFinite(s)) return "–";
+    s = Math.max(0, Math.round(s));
+    if (s < 60) return s + " s";
+    const m = Math.floor(s / 60), r = s % 60;
+    if (m < 60) return m + " min " + (r ? r + " s" : "");
+    const h = Math.floor(m / 60);
+    return h + " h " + (m % 60) + " min";
+  }
+  const plural = (n, w) => n.toLocaleString() + " " + w + (n === 1 ? "" : "s");
+
+  // ---------- theme (auto / light / dark) ----------
+  const themes = ["auto", "light", "dark"];
+  const themeIcons = { auto: "#i-auto", light: "#i-sun", dark: "#i-moon" };
+  const themeNames = { auto: "follow system", light: "light", dark: "dark" };
+  function setTheme(t) {
+    root.dataset.theme = t;
+    $("themeBtn").querySelector("use").setAttribute("href", themeIcons[t]);
+    $("themeBtn").setAttribute("aria-label", "Theme: " + themeNames[t]);
+    localStorage.setItem("bm-theme", t);
+    drawChart();
+  }
+  $("themeBtn").onclick = () => setTheme(themes[(themes.indexOf(root.dataset.theme) + 1) % 3]);
+  setTheme(localStorage.getItem("bm-theme") || "auto");
+
+  // ---------- side panel: close + resize ----------
+  function setPanel(open) {
+    body.classList.toggle("panel-closed", !open);
+    $("panelToggle").setAttribute("aria-expanded", String(open));
+    localStorage.setItem("bm-panel", open ? "1" : "0");
+  }
+  $("panelToggle").onclick = () => setPanel(body.classList.contains("panel-closed"));
+  $("panelClose").onclick = () => setPanel(false);
+  setPanel(localStorage.getItem("bm-panel") !== "0" && innerWidth > 760);
+
+  function setPanelWidth(w) {
+    w = Math.max(220, Math.min(520, w));
+    root.style.setProperty("--panel-w", w + "px");
+    localStorage.setItem("bm-panel-w", w);
+  }
+  if (localStorage.getItem("bm-panel-w")) setPanelWidth(+localStorage.getItem("bm-panel-w"));
+  $("grip").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    body.classList.add("resizing");
+    const move = (ev) => setPanelWidth(ev.clientX);
+    const up = () => { body.classList.remove("resizing"); removeEventListener("pointermove", move); removeEventListener("pointerup", up); drawChart(); };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  });
+  $("grip").addEventListener("keydown", (e) => {
+    const w = parseInt(getComputedStyle(root).getPropertyValue("--panel-w"));
+    if (e.key === "ArrowLeft") setPanelWidth(w - 20);
+    if (e.key === "ArrowRight") setPanelWidth(w + 20);
+  });
+
+  // ---------- setup view ----------
+  function fillEnd(card, item, kind) {
+    card.classList.remove("empty");
+    card.classList.remove("picked"); void card.offsetWidth; card.classList.add("picked");
+    card.querySelector(".end-name").textContent = item.name;
+    card.querySelector(".end-path").textContent = "\u200E" + item.path;
+    card.querySelector(".end-ico use").setAttribute("href", kind === "file" ? "#i-file" : kind === "drive" ? "#i-drive" : "#i-folder");
+    const d = item.drive;
+    if (d) {
+      const cap = card.querySelector(".cap");
+      cap.hidden = false;
+      cap.querySelector(".cap-used").style.width = (d.used / d.total * 100) + "%";
+      cap.querySelector(".cap-text").textContent = `${d.name} · ${bytes(d.free)} free of ${bytes(d.total)}`;
+    }
+  }
+
+  async function pick(which, method) {
+    const item = await api[method]();
+    if (!item) return;
+    if (which === "src") { state.src = item; fillEnd($("fromCard"), item, item.is_folder ? "folder" : "file"); }
+    else { state.dst = item; fillEnd($("toCard"), item, "drive"); }
+    refreshCheck();
+  }
+  $("pickFile").onclick = () => pick("src", "pick_file");
+  $("pickSrcFolder").onclick = () => pick("src", "pick_folder");
+  $("pickDst").onclick = () => pick("dst", "pick_folder");
+  document.querySelectorAll('input[name="mode"], input[name="clash"]').forEach((r) => r.addEventListener("change", updateSummary));
+
+  const mode = () => document.querySelector('input[name="mode"]:checked').value;
+  const clash = () => document.querySelector('input[name="clash"]:checked').value;
+
+  async function refreshCheck() {
+    state.info = null;
+    if (!state.src || !state.dst) { updateSummary(); return; }
+    $("summary").innerHTML = `<div class="sum-card"><span class="pill wait">Counting files…</span></div>`;
+    state.info = await api.check(state.src.path, state.dst.path);
+    updateSummary();
+  }
+
+  function updateSummary() {
+    const info = state.info, s = $("summary"), btn = $("startBtn");
+    const verb = mode() === "move" ? "moving" : "copying";
+    btn.textContent = "Start " + verb;
+    btn.disabled = true;
+    document.querySelector(".route").classList.toggle("ready", !!(info && !info.error));
+    const add = $("toCard").querySelector(".cap-add");
+    add.style.width = "0";
+    $("clashSet").hidden = !(info && info.exists);
+    if (!info) { s.innerHTML = ""; return; }
+    if (info.error) { s.innerHTML = `<div class="sum-card"><span class="pill bad">${esc(info.error)}</span></div>`; return; }
+
+    const instant = mode() === "move" && info.same_drive && !info.exists;
+    const needs = info.same_drive ? 0 : info.bytes;
+    const fits = needs <= info.free;
+    let status;
+    if (instant) status = `<span class="pill">Same drive, so the move is instant</span>`;
+    else if (!fits) status = `<span class="pill bad">Not enough space: needs ${bytes(needs)}, ${bytes(info.free)} free</span>`;
+    else status = `<span class="pill">Fits · ${bytes(info.free - needs)} free afterwards</span>`;
+    s.innerHTML = `<div class="sum-card"><span><b>${plural(info.files, "file")}</b></span><span><b>${bytes(info.bytes)}</b></span>${status}</div>`;
+
+    // Show on the destination bar how much space the transfer will take
+    const d = state.dst.drive;
+    if (d && needs) { add.style.width = Math.min(100 - d.used / d.total * 100, needs / d.total * 100) + "%"; add.classList.toggle("over", !fits); }
+    btn.disabled = !fits;
+  }
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---------- run ----------
+  $("startBtn").onclick = async () => {
+    const ok = await api.start(state.src.path, state.dst.path, mode(), clash());
+    if (!ok) return;
+    Object.assign(state, { speeds: [], peak: 0, lastRecentKey: "", lastLogged: 0, targetPct: 0, lastDone: 0, packetClock: 0 });
+    $("log").innerHTML = "";
+    $("nodeSrc").querySelector(".node-name").textContent = state.src.drive?.name || "Source";
+    $("nodeDst").querySelector(".node-name").textContent = state.dst.drive?.name || "Destination";
+    $("nodeSrc").querySelector(".node-sub").textContent = mode() === "move" ? "Moving from" : "Copying from";
+    $("nodeDst").querySelector(".node-sub").textContent = "to " + state.dst.name;
+    const d = state.dst.drive, dst = $("nodeDst");
+    if (d) {
+      dst.querySelector(".cap-used").style.width = (d.used / d.total * 100) + "%";
+      dst.querySelector(".cap-add").style.width = "0";
+      dst.querySelector(".cap-todo").style.width = (state.info.same_drive ? 0 : state.info.bytes / d.total * 100) + "%";
+    }
+    paintPct(0);
+    body.dataset.view = "run";
+    body.classList.add("active");
+    clearInterval(state.timer);
+    state.timer = setInterval(poll, 250);
+    requestAnimationFrame(frame);
+    poll();
+  };
+  $("cancelBtn").onclick = () => { $("cancelBtn").textContent = "Stopping…"; api.cancel(); };
+
+  let last = null;
+  async function poll() {
+    const s = await api.status();
+    if (!s) return;
+    last = s;
+    render(s);
+    if (["done", "cancelled", "failed"].includes(s.state)) {
+      clearInterval(state.timer);
+      body.classList.remove("active");
+      setTimeout(() => showDone(s), s.instant ? 500 : 900);
+    }
+  }
+
+  function render(s) {
+    const pct = s.total_bytes ? (s.done_bytes / s.total_bytes) * 100 : (s.state === "done" ? 100 : 0);
+    const shown = pct >= 99.95 && s.state !== "done" ? 99 : Math.floor(pct);
+    $("pct").textContent = shown;
+    $("gauge").setAttribute("aria-valuenow", shown);
+    state.targetPct = pct;
+    if (reduceMotion || performance.now() - state.lastFrame > 500) paintPct(pct);
+    $("gaugeSub").textContent = s.state === "checking" ? "Getting ready"
+      : s.state === "cleaning" ? "Removing originals"
+      : `${bytes(s.done_bytes)} of ${bytes(s.total_bytes)}`;
+
+    $("tSent").textContent = bytes(s.done_bytes);
+    $("tSentSub").textContent = "of " + bytes(s.total_bytes);
+    $("tFiles").textContent = s.done_files.toLocaleString();
+    $("tFilesSub").textContent = "of " + s.total_files.toLocaleString() + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "");
+    $("tSpeed").textContent = s.speed > 0 ? bytes(s.speed) : "–";
+    $("tLeft").textContent = s.left != null ? duration(s.left) : "–";
+    $("tLeftSub").textContent = duration(s.elapsed) + " so far";
+
+    $("curName").textContent = "\u200E" + (s.current || "–");
+    $("curSize").textContent = s.current_size ? `${bytes(s.current_done)} of ${bytes(s.current_size)}` : "";
+    $("curBar").style.width = s.current_size ? Math.min(100, s.current_done / s.current_size * 100) + "%" : "0";
+
+    const d = state.dst.drive, dst = $("nodeDst");
+    if (d && !state.info.same_drive) {
+      dst.querySelector(".cap-add").style.width = (s.done_bytes / d.total * 100) + "%";
+      dst.querySelector(".cap-todo").style.width = ((s.total_bytes - s.done_bytes) / d.total * 100) + "%";
+    }
+
+    if (s.state === "running") {
+      state.speeds.push(s.speed);
+      if (state.speeds.length > 160) state.speeds.shift();
+      state.peak = Math.max(state.peak, s.speed);
+      $("chartPeak").textContent = "peak " + bytes(state.peak) + "/s";
+      drawChart();
+    }
+    state.rate = s.speed;
+    renderLog(s);
+  }
+
+  // Activity panel
+  function renderLog(s) {
+    const key = s.done_files + ":" + s.error_count;
+    $("panelStats").innerHTML =
+      `<div class="row"><span>Arrived</span><b>${s.done_files - s.skipped - s.error_count}</b></div>` +
+      (s.skipped ? `<div class="row"><span>Skipped</span><b>${s.skipped}</b></div>` : "") +
+      (s.error_count ? `<div class="row"><span>Failed</span><b style="color:var(--bad)">${s.error_count}</b></div>` : "");
+    if (key === state.lastRecentKey) return;
+    state.lastRecentKey = key;
+    const icon = { copied: "#i-check", moved: "#i-check", skipped: "#i-skip", error: "#i-x" };
+    const errs = Object.fromEntries(s.errors.map((e) => [e.name, e.error]));
+    const fresh = s.done_files - (state.lastLogged || 0);
+    state.lastLogged = s.done_files;
+    $("log").innerHTML = s.recent.slice().reverse().map((r, i) =>
+      `<li class="${i < fresh ? "new" : ""}"><span class="st ${r.status}"><svg><use href="${icon[r.status] || "#i-check"}"/></svg></span>` +
+      `<span class="nm" title="${esc(r.name)}">&lrm;${esc(r.name)}</span><span class="sz">${bytes(r.size)}</span>` +
+      (r.status === "error" ? `<span class="err-msg">${esc(errs[r.name] || "Failed")}</span>` : "") + `</li>`).join("")
+      || `<li class="empty">Files will appear here as they arrive.</li>`;
+  }
+
+  // Flying file packets: more and faster as the speed goes up
+  // Ring and lane glide smoothly towards the real percentage
+  function paintPct(p) {
+    state.shownPct = p;
+    $("ringFill").style.strokeDashoffset = (552.92 * (1 - p / 100)).toFixed(2) + "px";
+    $("laneFill").style.width = p + "%";
+  }
+  function frame(t) {
+    if (body.dataset.view !== "run") return;
+    const dt = state.lastFrame ? Math.min(100, t - state.lastFrame) : 16;
+    state.lastFrame = t;
+    const cur = state.shownPct || 0, tgt = state.targetPct || 0;
+    if (Math.abs(tgt - cur) > 0.01) paintPct(cur + (tgt - cur) * Math.min(1, dt / 180));
+    if (!reduceMotion && body.classList.contains("active") && state.rate > 0) {
+      const mbps = state.rate / 1048576;
+      const perSec = Math.min(9, 1.2 + Math.log2(1 + mbps) * 0.9);
+      state.packetClock += dt / 1000 * perSec;
+      while (state.packetClock >= 1) { state.packetClock -= 1; spawnPacket(mbps); }
+    }
+    requestAnimationFrame(frame);
+  }
+  function spawnPacket(mbps) {
+    const lane = $("lane");
+    if (lane.childElementCount > 18) return;
+    const p = document.createElement("div");
+    p.className = "packet" + (Math.random() < .35 ? " small" : "");
+    const dur = Math.max(0.7, 2.1 - Math.log2(1 + mbps) * 0.13);
+    p.style.setProperty("--w", lane.clientWidth + "px");
+    p.style.setProperty("--dur", dur + "s");
+    p.style.setProperty("--y", (Math.random() * 22 - 11).toFixed(1) + "px");
+    p.addEventListener("animationend", () => p.remove());
+    lane.appendChild(p);
+  }
+
+  // Speed chart (canvas)
+  function drawChart() {
+    const c = $("chart");
+    if (!c || !c.clientWidth) return;
+    const dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    c.width = w * dpr; c.height = h * dpr;
+    const g = c.getContext("2d");
+    g.scale(dpr, dpr);
+    const css = getComputedStyle(root);
+    const accent = css.getPropertyValue("--accent").trim(), line = css.getPropertyValue("--line").trim(), muted = css.getPropertyValue("--muted").trim();
+    const data = state.speeds, max = Math.max(1, state.peak) * 1.15;
+    g.strokeStyle = line; g.lineWidth = 1; g.setLineDash([3, 4]);
+    for (let i = 1; i <= 3; i++) { const y = Math.round(h * i / 4) + .5; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.setLineDash([]);
+    if (data.length < 2) return;
+    const step = w / 159, x0 = w - (data.length - 1) * step;
+    const pt = (v, i) => [x0 + i * step, h - 4 - (v / max) * (h - 12)];
+    g.beginPath();
+    data.forEach((v, i) => { const [x, y] = pt(v, i); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, accent + "55"); grad.addColorStop(1, accent + "00");
+    g.lineTo(w, h); g.lineTo(x0, h); g.closePath(); g.fillStyle = grad; g.fill();
+    g.beginPath();
+    data.forEach((v, i) => { const [x, y] = pt(v, i); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = accent; g.lineWidth = 2; g.lineJoin = "round"; g.stroke();
+    const [lx, ly] = pt(data[data.length - 1], data.length - 1);
+    g.beginPath(); g.arc(lx - 1, ly, 4, 0, 7); g.fillStyle = accent; g.fill();
+    g.fillStyle = muted; g.font = "12px " + css.getPropertyValue("--font");
+    g.fillText(bytes(max / 1.15) + "/s", 4, 14);
+  }
+  addEventListener("resize", drawChart);
+
+  // ---------- done ----------
+  function showDone(s) {
+    const badge = $("badge"), use = $("badgeUse");
+    badge.className = "badge";
+    let title, text;
+    if (s.state === "done") {
+      use.setAttribute("href", "#i-check");
+      title = s.mode === "move" ? "All moved" : "All copied";
+      text = s.instant ? "Same drive, so it was moved instantly." :
+        `${plural(s.done_files - s.skipped, "file")} arrived safely in ${esc(state.dst.name)}.` + (s.skipped ? ` ${s.skipped} skipped.` : "");
+    } else if (s.state === "cancelled") {
+      use.setAttribute("href", "#i-x"); badge.classList.add("warn");
+      title = "Stopped"; text = s.message;
+    } else {
+      use.setAttribute("href", "#i-x"); badge.classList.add("bad");
+      title = "Finished with problems"; text = s.message + " The Activity panel lists each file.";
+      setPanel(true);
+    }
+    $("doneTitle").textContent = title;
+    $("doneText").textContent = text;
+    $("dSent").textContent = bytes(s.done_bytes);
+    $("dFiles").textContent = (s.done_files - s.skipped - s.error_count).toLocaleString();
+    $("dSpeed").textContent = s.elapsed > 0.2 && !s.instant ? bytes(s.done_bytes / s.elapsed) + "/s" : "Instant";
+    $("dTime").textContent = s.elapsed < 1 ? "< 1 s" : duration(s.elapsed);
+    body.dataset.view = "done";
+    $("cancelBtn").textContent = "Cancel";
+  }
+  $("revealBtn").onclick = () => api.reveal(state.info?.target || state.dst.path);
+  $("againBtn").onclick = () => {
+    state.src = null; state.info = null;
+    const c = $("fromCard");
+    c.className = "end empty";
+    c.querySelector(".end-name").textContent = "Nothing chosen yet";
+    c.querySelector(".end-path").textContent = "";
+    c.querySelector(".cap").hidden = true;
+    if (state.dst) api.drive(state.dst.path).then((d) => { state.dst.drive = d; fillEnd($("toCard"), state.dst, "drive"); });
+    updateSummary();
+    body.dataset.view = "setup";
+  };
+
+  // ---------- connect to Python (or a demo when opened in a browser) ----------
+  function ready(a) { api = a; }
+  if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);
+  else window.addEventListener("pywebviewready", () => ready(window.pywebview.api));
+  if (location.search.includes("demo") && window.BigMoveDemo) ready(window.BigMoveDemo());
+})();

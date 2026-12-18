@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>BigMove</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="setup">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5.5 13 7.8 5.6A2 2 0 0 1 9.7 4.2h4.6a2 2 0 0 1 1.9 1.4L18.5 13"/><circle cx="17" cy="16.5" r="1" class="dot"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-5-6 6 6-6 6"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2m0 15v2M4.6 4.6l1.4 1.4m12 12 1.4 1.4M2.5 12h2m15 0h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" class="fill"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <!-- Side panel: activity list. Can be closed and resized. -->
+  <aside class="panel" id="panel" aria-label="Activity">
+    <div class="panel-head">
+      <h2>Activity</h2>
+      <button class="icon-btn" id="panelClose" aria-label="Close activity panel"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="panel-stats" id="panelStats"></div>
+    <ol class="log" id="log"><li class="empty">Files will appear here as they arrive.</li></ol>
+    <div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-label="Resize activity panel" tabindex="0"></div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <button class="icon-btn" id="panelToggle" aria-label="Show or hide activity panel" aria-expanded="true"><svg><use href="#i-panel"/></svg></button>
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>BigMove</div>
+      <button class="icon-btn" id="themeBtn" aria-label="Theme: follow system"><svg><use href="#i-auto"/></svg></button>
+    </header>
+
+    <!-- 1. Setup -->
+    <section class="view view-setup" aria-labelledby="setupTitle">
+      <h1 id="setupTitle">Copy or move big files</h1>
+      <p class="lead">Pick what to send and where it should go.</p>
+
+      <div class="route">
+        <article class="end empty" id="fromCard">
+          <span class="end-label">From</span>
+          <div class="end-body">
+            <svg class="end-ico"><use href="#i-folder"/></svg>
+            <div class="end-text">
+              <strong class="end-name">Nothing chosen yet</strong>
+              <span class="end-path"></span>
+            </div>
+          </div>
+          <div class="cap" hidden><div class="cap-bar"><span class="cap-used"></span></div><span class="cap-text"></span></div>
+          <div class="end-actions">
+            <button class="btn" id="pickFile"><svg><use href="#i-file"/></svg>File</button>
+            <button class="btn" id="pickSrcFolder"><svg><use href="#i-folder"/></svg>Folder</button>
+          </div>
+        </article>
+
+        <div class="route-link" aria-hidden="true"><svg><use href="#i-arrow"/></svg></div>
+
+        <article class="end empty" id="toCard">
+          <span class="end-label">To</span>
+          <div class="end-body">
+            <svg class="end-ico"><use href="#i-drive"/></svg>
+            <div class="end-text">
+              <strong class="end-name">Nothing chosen yet</strong>
+              <span class="end-path"></span>
+            </div>
+          </div>
+          <div class="cap" hidden><div class="cap-bar"><span class="cap-used"></span><span class="cap-add"></span></div><span class="cap-text"></span></div>
+          <div class="end-actions">
+            <button class="btn" id="pickDst"><svg><use href="#i-folder"/></svg>Choose folder</button>
+          </div>
+        </article>
+      </div>
+
+      <fieldset class="choice" id="modeSet">
+        <legend>What should happen?</legend>
+        <label class="opt"><input type="radio" name="mode" value="copy" checked><span class="opt-dot"></span><span class="opt-text"><strong>Copy</strong><small>The original stays where it is.</small></span></label>
+        <label class="opt"><input type="radio" name="mode" value="move"><span class="opt-dot"></span><span class="opt-text"><strong>Move</strong><small>The original is removed only after everything has arrived safely.</small></span></label>
+      </fieldset>
+
+      <fieldset class="choice" id="clashSet" hidden>
+        <legend>Something with the same name is already there</legend>
+        <label class="opt"><input type="radio" name="clash" value="keep" checked><span class="opt-dot"></span><span class="opt-text"><strong>Keep both</strong><small>The new one gets a number, like “Photos (2)”.</small></span></label>
+        <label class="opt"><input type="radio" name="clash" value="replace"><span class="opt-dot"></span><span class="opt-text"><strong>Replace</strong><small>Files with the same name are overwritten.</small></span></label>
+        <label class="opt"><input type="radio" name="clash" value="skip"><span class="opt-dot"></span><span class="opt-text"><strong>Skip</strong><small>Only files that aren’t there yet are sent.</small></span></label>
+      </fieldset>
+
+      <div class="summary" id="summary" aria-live="polite"></div>
+      <button class="primary" id="startBtn" disabled>Start copying</button>
+    </section>
+
+    <!-- 2. Transfer in progress -->
+    <section class="view view-run" aria-labelledby="runTitle">
+      <h1 id="runTitle" class="sr-only">Transfer in progress</h1>
+      <div class="flow">
+        <div class="node" id="nodeSrc">
+          <svg class="node-ico"><use href="#i-drive"/></svg>
+          <strong class="node-name">Source</strong>
+          <span class="node-sub">Reading</span>
+        </div>
+        <div class="lane" id="lane" aria-hidden="true">
+          <div class="lane-track"><div class="lane-fill" id="laneFill"></div></div>
+        </div>
+        <div class="node" id="nodeDst">
+          <svg class="node-ico"><use href="#i-drive"/></svg>
+          <strong class="node-name">Destination</strong>
+          <span class="node-sub">Writing</span>
+          <div class="cap mini"><div class="cap-bar"><span class="cap-used"></span><span class="cap-add"></span><span class="cap-todo"></span></div></div>
+        </div>
+      </div>
+
+      <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gauge">
+        <svg viewBox="0 0 200 200" class="ring">
+          <circle cx="100" cy="100" r="88" class="ring-track"/>
+          <circle cx="100" cy="100" r="88" class="ring-fill" id="ringFill"/>
+        </svg>
+        <div class="gauge-text">
+          <span class="pct"><b id="pct">0</b><i>%</i></span>
+          <span class="gauge-sub" id="gaugeSub">Getting ready</span>
+        </div>
+      </div>
+
+      <div class="tiles">
+        <div class="tile"><span class="tile-label">Sent</span><b class="tile-value" id="tSent">0 B</b><span class="tile-sub" id="tSentSub">of 0 B</span></div>
+        <div class="tile"><span class="tile-label">Files</span><b class="tile-value" id="tFiles">0</b><span class="tile-sub" id="tFilesSub">of 0</span></div>
+        <div class="tile"><span class="tile-label">Speed</span><b class="tile-value" id="tSpeed">–</b><span class="tile-sub" id="tSpeedSub">per second</span></div>
+        <div class="tile"><span class="tile-label">Time left</span><b class="tile-value" id="tLeft">–</b><span class="tile-sub" id="tLeftSub">0 s so far</span></div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head"><span>Speed over time</span><span class="muted" id="chartPeak">peak –</span></div>
+        <canvas id="chart" height="120"></canvas>
+      </div>
+
+      <div class="card current">
+        <div class="card-head"><span>Now sending</span><span class="muted" id="curSize"></span></div>
+        <div class="cur-name" id="curName">–</div>
+        <div class="bar"><span id="curBar"></span></div>
+      </div>
+
+      <button class="btn danger wide" id="cancelBtn">Cancel</button>
+    </section>
+
+    <!-- 3. Finished -->
+    <section class="view view-done" aria-labelledby="doneTitle">
+      <div class="badge" id="badge"><svg viewBox="0 0 24 24"><use href="#i-check" id="badgeUse"/></svg></div>
+      <h1 id="doneTitle">All done</h1>
+      <p class="lead" id="doneText"></p>
+      <div class="tiles">
+        <div class="tile"><span class="tile-label">Sent</span><b class="tile-value" id="dSent">–</b></div>
+        <div class="tile"><span class="tile-label">Files</span><b class="tile-value" id="dFiles">–</b></div>
+        <div class="tile"><span class="tile-label">Average speed</span><b class="tile-value" id="dSpeed">–</b></div>
+        <div class="tile"><span class="tile-label">Took</span><b class="tile-value" id="dTime">–</b></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="revealBtn">Show in folder</button>
+        <button class="btn wide" id="againBtn">New transfer</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

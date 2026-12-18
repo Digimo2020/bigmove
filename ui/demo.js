@@ -1,0 +1,48 @@
+/* Preview only: a fake transfer used when index.html is opened in a browser with ?demo.
+   The real app never uses this; Python provides the real data. */
+window.BigMoveDemo = function () {
+  const GB = 1073741824;
+  const names = ["DCIM/IMG_4021.MOV", "DCIM/IMG_4022.HEIC", "Projects/site/render_final.exr", "Projects/site/model.blend",
+    "Music/Album/01 Opening.flac", "Backups/2026-11.sparsebundle/band.3f", "Video/raw/clip_0042.mp4", "Docs/Contract.pdf"];
+  let job = null;
+  const drive = (name, total, free) => ({ name, total, free, used: total - free, path: "/" });
+  return {
+    pick_file: async () => ({ path: "/Users/me/Movies/Holiday 2026.mov", name: "Holiday 2026.mov", is_folder: false, drive: drive("Main drive", 494 * GB, 252 * GB) }),
+    pick_folder: async () => job === null && !window.__pickedSrc
+      ? (window.__pickedSrc = true, { path: "/Users/me/Pictures/Photo Library", name: "Photo Library", is_folder: true, drive: drive("Main drive", 494 * GB, 252 * GB) })
+      : { path: "/Volumes/Backup 2TB/Archive", name: "Archive", is_folder: true, drive: drive("Backup 2TB", 1863 * GB, 904 * GB) },
+    check: async () => { await new Promise((r) => setTimeout(r, 500)); return { files: 1284, bytes: 48.6 * GB, is_folder: true, exists: false, same_drive: false, free: 904 * GB, target: "/Volumes/Backup 2TB/Archive/Photo Library" }; },
+    start: async (s, d, mode) => {
+      job = { t0: Date.now(), done: 0, files: 0, total: 48.6 * GB, n: 1284, recent: [], mode, cancel: false, cur: 0, curSize: 1, curDone: 0, state: "running", last: Date.now(), speed: 0 };
+      return true;
+    },
+    cancel: async () => { if (job) job.cancel = true; },
+    drive: async () => drive("Backup 2TB", 1863 * GB, 860 * GB),
+    reveal: async () => {},
+    status: async () => {
+      if (!job) return null;
+      const now = Date.now(), dt = (now - job.last) / 1000; job.last = now;
+      if (job.state === "running") {
+        const t = (now - job.t0) / 1000;
+        job.speed = (180 + 90 * Math.sin(t / 2.3) + 40 * Math.sin(t * 1.7) + Math.random() * 30) * 1048576 * 6;
+        let add = job.speed * dt;
+        while (add > 0 && job.done < job.total) {
+          const room = job.curSize - job.curDone, step = Math.min(room, add);
+          job.curDone += step; job.done += step; add -= step;
+          if (job.curDone >= job.curSize) {
+            if (job.curSize > 1) { job.files++; job.recent.push({ name: names[job.files % names.length].replace(/(\d+)/, (m) => String(+m + job.files)), size: job.curSize, status: job.files % 97 === 0 ? "skipped" : "copied" }); }
+            job.curSize = (Math.random() < .2 ? 0.6 + Math.random() * 2 : Math.random() * .08) * GB; job.curDone = 0;
+            job.cur = names[(job.files + 1) % names.length];
+          }
+        }
+        if (job.done >= job.total) { job.done = job.total; job.files = job.n; job.state = "done"; }
+        if (job.cancel) job.state = "cancelled";
+      }
+      const elapsed = (now - job.t0) / 1000;
+      return { state: job.state, message: job.state === "cancelled" ? "Nothing half-copied was left behind, and the originals are untouched." : "", mode: job.mode, instant: false,
+        total_bytes: job.total, done_bytes: job.done, total_files: job.n, done_files: job.files, skipped: Math.floor(job.files / 97),
+        current: job.cur, current_size: job.curSize, current_done: job.curDone, speed: job.state === "running" ? job.speed : 0, elapsed,
+        left: job.speed ? (job.total - job.done) / job.speed : null, recent: job.recent.slice(-12), errors: [], error_count: 0 };
+    },
+  };
+};
