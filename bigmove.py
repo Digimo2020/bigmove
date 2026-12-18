@@ -11,6 +11,8 @@ import webview
 
 import engine
 
+VERSION = "1.0.1"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+
 
 def resource(*parts):
     """Find bundled files both when run as a script and inside a built .exe/.app."""
@@ -73,8 +75,8 @@ class Api:
         else:
             subprocess.Popen(["xdg-open", os.path.dirname(path)])
 
-    def platform(self):
-        return sys.platform
+    def version(self):
+        return VERSION
 
 
 def selftest():
@@ -110,11 +112,14 @@ def selftest():
 
 
 def main():
+    if "--version" in sys.argv:
+        print(VERSION)
+        return
     if "--selftest" in sys.argv:
         sys.exit(selftest())
     api = Api()
     api.window = webview.create_window(
-        "BigMove", resource("ui", "index.html"), js_api=api,
+        "BigMove " + VERSION, resource("ui", "index.html"), js_api=api,
         width=1120, height=800, min_size=(400, 620), background_color="#0d1015")
     webview.start(debug="--debug" in sys.argv)
 

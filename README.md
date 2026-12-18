@@ -4,18 +4,20 @@
 
 **Copy or move big files and folders on Windows and Mac, and watch it happen.**
 
+### ⬇ [Download for Windows (BigMove.exe)](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (BigMove-Mac.zip)](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove-Mac.zip)
+
 Pick what to send, pick where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
 
 ![BigMove copying a folder to another drive](docs/transfer-dark.png)
 
 ## Download
 
-Get the latest version from the **[Releases page](https://github.com/Digimo2020/bigmove/releases/latest)**.
+These links always give the latest version. Older versions are on the [Releases page](https://github.com/Digimo2020/bigmove/releases).
 
 | System | File | How to start |
 |---|---|---|
-| Windows 10 / 11 | `BigMove.exe` | Double-click it. Nothing to install. |
-| Mac (Apple Silicon: M1 or newer) | `BigMove-Mac.zip` | Unzip, then drag `BigMove.app` into Applications. |
+| Windows 10 / 11 | [`BigMove.exe`](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove.exe) | Double-click it. Nothing to install. |
+| Mac (Apple Silicon: M1 or newer) | [`BigMove-Mac.zip`](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove-Mac.zip) | Unzip, then drag `BigMove.app` into Applications. |
 
 The apps are not signed with a paid developer certificate, so the first start shows a warning:
 
@@ -84,7 +86,9 @@ python bigmove.py
 - **Windows:** double-click `Build BigMove.exe (Windows).bat` → `dist\BigMove.exe`
 - **Mac:** run `./build-mac-app.sh` → `dist/BigMove.app`
 
-An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does both for every version tag (`v1.0.0`, …) and attaches them to the release.
+The version number lives in one place, `VERSION` in `bigmove.py`, and is shown at the top of the window. Versions start at v1.0.1 and go up by one each release; after 10 the next number rolls over (v1.0.10 → v1.1.0).
+
+An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does both for every version tag (`v1.0.1`, …) and attaches them to the release.
 
 ## How it is made
 
