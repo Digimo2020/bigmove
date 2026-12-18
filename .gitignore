@@ -4,3 +4,4 @@ dist/
 *.spec
 .test-dst/
 __pycache__/
+.bench-out/

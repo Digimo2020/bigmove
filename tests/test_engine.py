@@ -39,6 +39,10 @@ class EngineTest(unittest.TestCase):
                 f.write(os.urandom(size))
         self.before = tree(self.src)
 
+        patcher = mock.patch.object(engine, "is_fast_drive", return_value=True)   # same method on every test machine
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -54,6 +58,66 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(s["done_bytes"], s["total_bytes"])
         self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
         self.assertEqual(tree(self.src), self.before)          # original untouched
+
+    def test_copy_without_instant_clone_is_identical(self):
+        with mock.patch.object(engine, "ALLOW_CLONE", False):
+            job = engine.Job(self.src, self.dst, "copy")
+            job.run()
+        self.assertEqual(job.state, "done")
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+        if engine.NATIVE:                                   # the system copier really did the work
+            self.assertEqual(job.native_files, 4)
+
+    def test_usb_style_copy_is_identical(self):
+        with mock.patch.object(engine, "is_fast_drive", return_value=False):
+            s = self.run_job()
+            with mock.patch.object(engine, "same_drive", return_value=False):
+                s2 = self.run_job()
+        self.assertEqual((s["state"], s2["state"]), ("done", "done"))
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+        self.assertEqual(tree(os.path.join(self.dst, "Photos (2)")), self.before)
+
+    def test_plain_loop_copy_is_identical(self):
+        with mock.patch.object(engine, "NATIVE", None):
+            s = self.run_job()
+        self.assertEqual(s["state"], "done")
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_plain_loop_takes_over_when_system_copier_fails(self):
+        def broken(src, tmp, size, on_total, cancel, clone_only=False):
+            on_total(5)
+            raise OSError("nope")
+        with mock.patch.object(engine, "NATIVE", broken):
+            s = self.run_job()
+        self.assertEqual(s["state"], "done")
+        self.assertEqual(s["done_bytes"], s["total_bytes"])
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    @unittest.skipUnless(engine.NATIVE, "no system copier on this platform")
+    def test_cancel_inside_system_copier(self):
+        big = os.path.join(self.tmp.name, "from", "huge.bin")
+        with open(big, "wb") as f:
+            f.write(os.urandom(1 << 20) * 96)
+        with mock.patch.object(engine, "ALLOW_CLONE", False):
+            job = engine.Job(big, self.dst, "copy")
+            real_tick = job._tick
+
+            def tick(n):
+                real_tick(n)
+                if n > 0:
+                    job.cancel()                            # cancel as soon as data starts moving
+
+            job._tick = tick
+            job.run()
+        self.assertEqual(job.state, "cancelled")
+        self.assertEqual(os.listdir(self.dst), [])
+        self.assertEqual(os.path.getsize(big), 96 << 20)
+
+    def test_copy_is_independent_of_the_original(self):
+        self.run_job()
+        with open(os.path.join(self.src, "a.jpg"), "wb") as f:      # change the original afterwards
+            f.write(b"changed")
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
 
     def test_copy_keeps_file_dates(self):
         f = os.path.join(self.src, "a.jpg")
@@ -122,7 +186,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(tree(self.src), self.before)          # nothing was deleted
 
     def test_cancel_leaves_no_half_file(self):
-        with mock.patch.object(engine, "CHUNK", 1024):
+        with mock.patch.object(engine, "CHUNK", 1024), mock.patch.object(engine, "NATIVE", None):
             job = engine.Job(self.src, self.dst, "copy")
             real_tick = job._tick
 

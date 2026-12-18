@@ -52,11 +52,28 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 - **Same name already there?** Choose **Keep both** (the new one becomes "Photos (2)"), **Replace** or **Skip**.
 - **File dates are kept.**
 
+## How it gets its speed
+
+BigMove picks the fastest method for the drives involved. These are measurements on one Mac (M-series, internal SSD and a SanDisk USB SSD), not promises for every computer:
+
+| Job | Time |
+|---|---|
+| Copy a 3 GB file on the same drive (Mac, APFS) | 0.3 s, an instant copy that shares the data until one side changes |
+| Move anything on the same drive | instant, a rename |
+| Copy a 3 GB file, internal SSD → internal SSD | about 30% faster than a plain copy loop |
+| Copy 4,000 small files, internal SSD | about 2.5× faster, four files at a time |
+| Copy a 3 GB file, internal SSD → USB SSD | 14 s. The Mac's own `cp` took 16.6 s; the USB drive is the limit |
+
+- **Built-in drives:** the system's own copier (`copyfile` on Mac, `CopyFileEx` on Windows) plus four helper threads for small files.
+- **USB and other external drives:** one file at a time with a plain 8 MB loop. In the measurements the system copier and helper threads were *slower* there.
+- **Windows:** always the system copier, the same one File Explorer uses. Files of 1 GB or more going to a fixed drive skip the system cache, as Microsoft recommends for very large files. This path is tested automatically on Windows for correctness, but its speed has not been measured.
+- After copying, everything is flushed to the drive before a move deletes any original.
+
 ## How it is tested
 
 Every change is tested automatically on **Windows and Mac** by GitHub ([see the runs](https://github.com/Digimo2020/bigmove/actions)):
 
-1. 14 tests of the copy and move engine: identical copies, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel, full drive, bad destinations.
+1. 20 tests of the copy and move engine: identical copies with the system copier and with the plain loop, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel (also in the middle of a big file), full drive, bad destinations.
 2. `BigMove.exe` and `BigMove.app` are built.
 3. Each built app is started with `--selftest`, which makes it copy and move real files and compare them.
 

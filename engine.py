@@ -4,16 +4,159 @@ No window code here, so it can be tested on its own.
 """
 import os
 import shutil
+import sys
 import threading
 import time
 from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 CHUNK = 8 * 1024 * 1024          # 8 MB pieces, so progress moves even on one huge file
-PART = ".bigmove-part"           # half-copied files carry this ending until finished
+SMALL_FILE = 1024 * 1024         # files up to this size are copied a few at a time
+SMALL_WORKERS = 4
+
+
+ALLOW_CLONE = True               # macOS: instant copies on the same APFS drive
+NO_BUFFER_FROM = 1024 ** 3       # Windows: files this big skip the system cache (fixed drives only)
 
 
 class Cancelled(Exception):
     pass
+
+
+def _mac_native():
+    """macOS copyfile(3): the system's own copier. Clones on the same APFS drive
+    (instant), copies data, dates and attributes elsewhere, with progress and cancel."""
+    import ctypes
+    import ctypes.util
+    import errno
+    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    ALL, UNLINK, CLONE, CLONE_FORCE = 0xF, 1 << 21, 1 << 24, 1 << 25
+    STATUS_CB, COPIED = 6, 8
+    COPY_DATA, PROGRESS, CONTINUE, QUIT = 4, 4, 0, 2
+    CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+                          ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p)
+    libc.copyfile_state_alloc.restype = ctypes.c_void_p
+    libc.copyfile_state_free.argtypes = [ctypes.c_void_p]
+    libc.copyfile_state_set.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    libc.copyfile_state_get.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    libc.copyfile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]
+    libc.copyfile.restype = ctypes.c_int
+
+    def copy(src, tmp, size, on_total, cancel_event, clone_only=False):
+        if clone_only and not ALLOW_CLONE:
+            raise OSError("clone not allowed")
+
+        def _cb(what, stage, state, s, d, ctx):
+            try:
+                if what == COPY_DATA and stage == PROGRESS:
+                    n = ctypes.c_int64(0)
+                    libc.copyfile_state_get(state, COPIED, ctypes.byref(n))
+                    on_total(n.value)
+                    if cancel_event.is_set():
+                        return QUIT
+            except Exception:
+                return QUIT
+            return CONTINUE
+
+        cb = CB(_cb)
+        st = libc.copyfile_state_alloc()
+        try:
+            libc.copyfile_state_set(st, STATUS_CB, ctypes.cast(cb, ctypes.c_void_p))
+            flags = ALL | UNLINK | (CLONE_FORCE if clone_only else CLONE if ALLOW_CLONE else 0)
+            if libc.copyfile(os.fsencode(src), os.fsencode(tmp), st, flags) != 0:
+                e = ctypes.get_errno()
+                if e == errno.ECANCELED or cancel_event.is_set():
+                    raise Cancelled
+                raise OSError(e, os.strerror(e), src)
+        finally:
+            libc.copyfile_state_free(st)
+        on_total(size)
+
+    return copy
+
+
+def _win_native():
+    """Windows CopyFileExW: the system's own copier (several writes in flight at once),
+    with progress and cancel. Very big files to a fixed drive skip the system cache."""
+    import ctypes
+    from ctypes import wintypes as wt
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    CONTINUE, CANCEL = 0, 1
+    ALLOW_DECRYPTED, NO_BUFFERING, ABORTED, DRIVE_FIXED = 0x8, 0x1000, 1235, 3
+    ROUTINE = ctypes.WINFUNCTYPE(wt.DWORD, ctypes.c_longlong, ctypes.c_longlong, ctypes.c_longlong,
+                                 ctypes.c_longlong, wt.DWORD, wt.DWORD, wt.HANDLE, wt.HANDLE, wt.LPVOID)
+    k32.CopyFileExW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ROUTINE, wt.LPVOID,
+                                ctypes.POINTER(wt.BOOL), wt.DWORD]
+    k32.CopyFileExW.restype = wt.BOOL
+    k32.GetDriveTypeW.argtypes = [wt.LPCWSTR]
+    k32.GetDriveTypeW.restype = wt.UINT
+
+    def longpath(p):
+        p = os.path.abspath(p)
+        if p.startswith("\\\\?\\"):
+            return p
+        if p.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + p[2:]
+        return "\\\\?\\" + p
+
+    def copy(src, tmp, size, on_total, cancel_event, clone_only=False):
+        def _cb(total, done, ssize, sdone, stream, reason, hs, hd, data):
+            try:
+                if cancel_event.is_set():
+                    return CANCEL
+                on_total(done)
+                return CONTINUE
+            except Exception:
+                return CANCEL
+
+        cb = ROUTINE(_cb)
+        flags = ALLOW_DECRYPTED
+        drive = os.path.splitdrive(os.path.abspath(tmp))[0]
+        if size >= NO_BUFFER_FROM and len(drive) == 2 and k32.GetDriveTypeW(drive + "\\") == DRIVE_FIXED:
+            flags |= NO_BUFFERING
+        stop = wt.BOOL(False)
+        if not k32.CopyFileExW(longpath(src), longpath(tmp), cb, None, ctypes.byref(stop), flags):
+            err = ctypes.get_last_error()
+            if err == ABORTED or cancel_event.is_set():
+                raise Cancelled
+            raise ctypes.WinError(err)
+        on_total(size)
+
+    return copy
+
+
+def _load_native():
+    try:
+        if sys.platform == "darwin":
+            return _mac_native()
+        if sys.platform == "win32":
+            return _win_native()
+    except Exception:
+        pass
+    return None
+
+
+NATIVE = _load_native()          # None means: use the plain Python copy loop
+
+
+def is_fast_drive(path):
+    """True for a built-in drive. Measured: the system copier and helper threads are
+    faster there, but slower on USB drives, where the plain loop wins."""
+    try:
+        if sys.platform == "darwin":
+            import plistlib
+            import subprocess
+            out = subprocess.run(["diskutil", "info", "-plist", mount_point(path)],
+                                 capture_output=True, timeout=10).stdout
+            return bool(plistlib.loads(out).get("Internal"))
+        if sys.platform == "win32":
+            import ctypes
+            drive = os.path.splitdrive(os.path.abspath(path))[0]
+            return len(drive) == 2 and ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 3
+    except Exception:
+        pass
+    return False
+PART = ".bigmove-part"           # half-copied files carry this ending until finished
 
 
 def mount_point(path):
@@ -130,6 +273,9 @@ class Job:
         self.errors = []
         self.samples = deque(maxlen=120)         # (time, bytes done) for the speed chart
         self.instant = False                     # True when a same-drive move was a rename
+        self.use_native = False
+        self.clone_only = False
+        self.native_files = 0
         self.started = self.ended = None
 
     # -- progress for the window ---------------------------------------
@@ -239,16 +385,26 @@ class Job:
                 os.makedirs(os.path.join(target, rel), exist_ok=True)
 
         quick = self.mode == "move" and info["same_drive"]
+        # Pick the method for these drives (see is_fast_drive):
+        #   both built-in      -> system copier + helper threads for small files
+        #   same drive, on Mac -> try an instant clone, else the plain loop
+        #   Windows            -> always the system copier (what Explorer uses)
+        fast = is_fast_drive(self.src) and is_fast_drive(self.dst_dir)
+        self.clone_only = not fast and sys.platform == "darwin" and info["same_drive"]
+        self.use_native = NATIVE is not None and (fast or sys.platform == "win32" or self.clone_only)
+        workers = SMALL_WORKERS if fast else 1
         moved_ok = []
-        for full, rel, size, d, skip in work:
+
+        def one(full, rel, size, d, skip, small):
             if self.cancel_flag.is_set():
                 raise Cancelled
             with self.lock:
-                self.current, self.current_size, self.current_done = rel or os.path.basename(full), size, 0
+                self.current = rel or os.path.basename(full)
+                self.current_size, self.current_done = (0 if small else size), 0
             if skip:
                 self._tick(size)
                 self._finish_file(rel, size, "skipped")
-                continue
+                return
             try:
                 os.makedirs(os.path.dirname(d), exist_ok=True)
                 if quick:
@@ -264,6 +420,31 @@ class Job:
                 with self.lock:
                     self.errors.append({"name": rel or os.path.basename(full), "error": str(e)})
                 self._finish_file(rel, size, "error")
+
+        # Small files go to a few helper threads (the waiting is per file, not per byte);
+        # big files are copied one at a time so they get the drive's full speed.
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            pending = set()
+            try:
+                for full, rel, size, d, skip in work:
+                    if workers > 1 and size <= SMALL_FILE and not quick:
+                        pending.add(pool.submit(one, full, rel, size, d, skip, True))
+                        if len(pending) >= workers * 16:
+                            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                            for f in done:
+                                f.result()
+                    else:
+                        one(full, rel, size, d, skip, False)
+                for f in pending:
+                    f.result()
+            except BaseException:
+                self.cancel_flag.set()           # stop the helpers before leaving
+                for f in pending:
+                    f.cancel()
+                raise
+
+        if hasattr(os, "sync"):
+            os.sync()                            # push everything out of memory onto the drive
 
         # Move to another drive: only delete originals once everything arrived
         if self.mode == "move":
@@ -284,23 +465,58 @@ class Job:
     def _copy_one(self, src, dst, size):
         tmp = dst + PART
         try:
-            with open(src, "rb") as fi, open(tmp, "wb") as fo:
-                while True:
-                    if self.cancel_flag.is_set():
-                        raise Cancelled
-                    buf = fi.read(CHUNK)
-                    if not buf:
-                        break
-                    fo.write(buf)
-                    self._tick(len(buf))
-            shutil.copystat(src, tmp)
+            if os.path.lexists(tmp):
+                os.remove(tmp)
+            if not (self.use_native and self._copy_native(src, tmp, size)):
+                self._copy_bytes(src, tmp, size)
+                shutil.copystat(src, tmp)
             if os.path.getsize(tmp) != size:
                 raise IOError("Size check failed after copying.")
             os.replace(tmp, dst)
         except BaseException:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+            if os.path.lexists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
             raise
+
+    def _copy_native(self, src, tmp, size):
+        """The system's own copier. False means it could not do this file, so the
+        plain loop takes over (and nothing counted so far is kept)."""
+        seen = [0]
+
+        def on_total(done):
+            if done > seen[0]:
+                self._tick(done - seen[0])
+                seen[0] = done
+
+        try:
+            NATIVE(src, tmp, size, on_total, self.cancel_flag, self.clone_only)
+            with self.lock:
+                self.native_files += 1
+            return True
+        except Cancelled:
+            raise
+        except Exception:
+            self._tick(-seen[0])
+            if os.path.lexists(tmp):
+                os.remove(tmp)
+            if self.clone_only:
+                self.use_native = False          # this drive can't clone: plain loop from now on
+            return False
+
+    def _copy_bytes(self, src, tmp, size):
+        buf = memoryview(bytearray(min(CHUNK, max(size, 65536))))   # one reusable buffer
+        with open(src, "rb", buffering=0) as fi, open(tmp, "wb", buffering=0) as fo:
+            while True:
+                if self.cancel_flag.is_set():
+                    raise Cancelled
+                n = fi.readinto(buf)
+                if not n:
+                    break
+                fo.write(buf[:n])
+                self._tick(n)
 
 
 def remove_empty_dirs(top):
