@@ -4,20 +4,20 @@
 
 **Copy or move big files and folders on Windows and Mac, and watch it happen.**
 
-### ⬇ [Download for Windows (BigMove.exe)](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (BigMove-Mac.zip)](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove-Mac.zip)
+### ⬇ [Download for Windows (BigMove-1.0.3.exe)](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-1.0.3.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (BigMove-Mac-1.0.3.zip)](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-Mac-1.0.3.zip)
 
-Pick what to send, pick where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
+Drag a file or folder into the window (or pick it), choose where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
 
 ![BigMove copying a folder to another drive](docs/transfer-dark.png)
 
 ## Download
 
-These links always give the latest version. Older versions are on the [Releases page](https://github.com/Digimo2020/bigmove/releases).
+These links give the newest version; the version number is in the file name, so you can always tell which one you have (it also shows at the top of the app window). Older versions are on the [Releases page](https://github.com/Digimo2020/bigmove/releases).
 
 | System | File | How to start |
 |---|---|---|
-| Windows 10 / 11 | [`BigMove.exe`](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove.exe) | Double-click it. Nothing to install. |
-| Mac (Apple Silicon: M1 or newer) | [`BigMove-Mac.zip`](https://github.com/Digimo2020/bigmove/releases/latest/download/BigMove-Mac.zip) | Unzip, then drag `BigMove.app` into Applications. |
+| Windows 10 / 11 | [`BigMove-1.0.3.exe`](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-1.0.3.exe) | Double-click it. Nothing to install. |
+| Mac (Apple Silicon: M1 or newer) | [`BigMove-Mac-1.0.3.zip`](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-Mac-1.0.3.zip) | Unzip, then drag `BigMove.app` into Applications. |
 
 The apps are not signed with a paid developer certificate, so the first start shows a warning:
 

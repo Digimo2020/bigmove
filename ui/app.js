@@ -99,21 +99,92 @@
   $("pickFile").onclick = () => pick("src", "pick_file");
   $("pickSrcFolder").onclick = () => pick("src", "pick_folder");
   $("pickDst").onclick = () => pick("dst", "pick_folder");
+
+  // ---------- drag and drop ----------
+  // Drop on the window = "send this". Drop a folder on the To card = "put it here".
+  // After a drop with no destination yet, the folder chooser opens by itself.
+  let dropZone = "src", dragDepth = 0;
+  const carriesFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  const inSetup = () => body.dataset.view === "setup";
+  function markZone(zone) {
+    dropZone = zone;
+    $("fromCard").classList.toggle("drop-on", zone === "src");
+    $("toCard").classList.toggle("drop-on", zone === "dst");
+  }
+  function endDrag() {
+    dragDepth = 0;
+    body.classList.remove("dragging");
+    $("fromCard").classList.remove("drop-on");
+    $("toCard").classList.remove("drop-on");
+  }
+  function dropNote(text) { $("dropNote").textContent = text; $("dropNote").hidden = !text; }
+  addEventListener("dragenter", (e) => { if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
+  addEventListener("dragleave", (e) => { if (carriesFiles(e) && --dragDepth <= 0) endDrag(); });
+  addEventListener("dragover", (e) => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = inSetup() ? "copy" : "none";
+    if (inSetup()) markZone(e.target.closest && e.target.closest("#toCard") ? "dst" : "src");
+  });
+  addEventListener("drop", (e) => { e.preventDefault(); const z = dropZone; endDrag(); dropZone = z; });
+
+  window.bmDropped = async (items) => {
+    const zone = dropZone;
+    dropZone = "src";
+    if (!inSetup() || !items || !items.length) return;
+    const first = items[0];
+    if (zone === "dst") {
+      if (!first.is_folder) { dropNote("The To box needs a folder. Drop the file anywhere else to send it."); return; }
+      state.dst = first; fillEnd($("toCard"), first, "drive");
+      dropNote("");
+    } else {
+      state.src = first; fillEnd($("fromCard"), first, first.is_folder ? "folder" : "file");
+      dropNote(items.length > 1 ? `Took “${first.name}”. BigMove sends one file or folder at a time; put several in one folder to send them together.` : "");
+    }
+    const asking = zone === "src" && !state.dst;
+    refreshCheck();
+    if (asking) pick("dst", "pick_folder");
+  };
+
   document.querySelectorAll('input[name="mode"], input[name="clash"]').forEach((r) => r.addEventListener("change", updateSummary));
 
   const mode = () => document.querySelector('input[name="mode"]:checked').value;
   const clash = () => document.querySelector('input[name="clash"]:checked').value;
 
+  let checkRun = 0;
   async function refreshCheck() {
     state.info = null;
+    const run = ++checkRun;
     if (!state.src || !state.dst) { updateSummary(); return; }
-    $("summary").innerHTML = `<div class="sum-card"><span class="pill wait">Counting files…</span></div>`;
-    state.info = await api.check(state.src.path, state.dst.path);
     updateSummary();
+    const counting = (n, b) => {
+      $("summary").innerHTML = `<div class="sum-card counting"><span class="pill wait">Counting files…</span>`
+        + (n ? `<span><b>${plural(n, "file")}</b></span><span><b>${bytes(b)}</b> so far</span>` : "") + `</div>`;
+    };
+    counting(0, 0);
+    if (!api.check_start) {                        // browser demo
+      state.info = await api.check(state.src.path, state.dst.path);
+      if (run === checkRun) updateSummary();
+      return;
+    }
+    await api.check_start(state.src.path, state.dst.path);
+    while (run === checkRun) {
+      const s = await api.check_status();
+      if (run !== checkRun) return;
+      if (s && s.done) { state.info = s.info; updateSummary(); return; }
+      if (s) counting(s.files, s.bytes);
+      await new Promise((r) => setTimeout(r, 200));
+    }
   }
 
   function updateSummary() {
     const info = state.info, s = $("summary"), btn = $("startBtn");
+    if (!info && state.src && state.dst && s.querySelector(".counting")) {
+      // still counting: only refresh the button text and leave the live count alone
+      btn.textContent = "Start " + (mode() === "move" ? "moving" : "copying");
+      btn.disabled = true;
+      return;
+    }
     const verb = mode() === "move" ? "moving" : "copying";
     btn.textContent = "Start " + verb;
     btn.disabled = true;
@@ -186,7 +257,7 @@
     $("gauge").setAttribute("aria-valuenow", shown);
     state.targetPct = pct;
     if (reduceMotion || performance.now() - state.lastFrame > 500) paintPct(pct);
-    $("gaugeSub").textContent = s.state === "checking" ? "Getting ready"
+    $("gaugeSub").textContent = s.state === "checking" ? (s.total_files ? "Counting · " + plural(s.total_files, "file") : "Getting ready")
       : s.state === "cleaning" ? "Removing originals"
       : `${bytes(s.done_bytes)} of ${bytes(s.total_bytes)}`;
 
@@ -346,7 +417,7 @@
   };
 
   // ---------- connect to Python (or a demo when opened in a browser) ----------
-  function ready(a) { api = a; Promise.resolve(a.version()).then((v) => { $("ver").textContent = "v" + v; }); }
+  function ready(a) { api = a; Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; }); }
   if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);
   else window.addEventListener("pywebviewready", () => ready(window.pywebview.api));
   if (location.search.includes("demo") && window.BigMoveDemo) ready(window.__demoApi = window.BigMoveDemo());

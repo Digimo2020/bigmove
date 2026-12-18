@@ -2,6 +2,7 @@
 
 Works on Windows and Mac. Start it with:  python bigmove.py
 """
+import json
 import os
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import webview
 
 import engine
 
-VERSION = "1.0.2"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.0.3"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -26,6 +27,7 @@ class Api:
     def __init__(self):
         self.job = None
         self.window = None
+        self.counter = None                  # the counting that runs after a pick
 
     def _dialog(self, kind):
         result = self.window.create_file_dialog(kind)
@@ -44,13 +46,53 @@ class Api:
     def pick_folder(self):
         return self._dialog(webview.FileDialog.FOLDER)
 
+    @staticmethod
+    def _public(info):
+        return {k: v for k, v in info.items() if not k.startswith("_")}
+
     def check(self, src, dst):
-        return engine.check(src, dst)
+        return self._public(engine.check(src, dst))
+
+    def check_start(self, src, dst):
+        """Count in the background so the window stays live; check_status shows progress."""
+        if self.counter:
+            self.counter["cancel"].set()
+        c = {"src": src, "dst": dst, "files": 0, "bytes": 0, "info": None,
+             "cancel": threading.Event()}
+        self.counter = c
+
+        def progress(n, b):
+            c["files"], c["bytes"] = n, b
+
+        def work():
+            try:
+                c["info"] = engine.check(src, dst, progress, c["cancel"])
+            except engine.Cancelled:
+                pass
+            except Exception as e:
+                c["info"] = {"error": str(e)}
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def check_status(self):
+        c = self.counter
+        if not c:
+            return None
+        info = c["info"]
+        return {"done": info is not None, "files": c["files"], "bytes": c["bytes"],
+                "info": self._public(info) if info else None}
 
     def start(self, src, dst, mode, clash):
         if self.job and self.job.state in ("checking", "running", "cleaning"):
             return False
-        self.job = engine.Job(src, dst, mode, clash)
+        c = self.counter
+        listing = None
+        if c and c["src"] == src and c["dst"] == dst and c["info"] and "_listing" in c["info"]:
+            listing = c["info"]["_listing"]     # already counted: don't count again
+        else:
+            if c:
+                c["cancel"].set()
+        self.job = engine.Job(src, dst, mode, clash, listing)
         threading.Thread(target=self.job.run, daemon=True).start()
         return True
 
@@ -77,6 +119,24 @@ class Api:
 
     def version(self):
         return VERSION
+
+    def dropped(self, paths):
+        """Files or folders were dragged onto the window: tell the page what they are."""
+        items = [self._describe(p) for p in paths if p and os.path.exists(p)]
+        if items:
+            self.window.evaluate_js("window.bmDropped(%s)" % json.dumps(items))
+
+    def watch_drops(self):
+        """The page itself never sees real paths of dragged files, so Python reads them."""
+        from webview.dom import DOMEventHandler
+
+        def on_drop(event):
+            files = (event.get("dataTransfer") or {}).get("files") or []
+            self.dropped([f.get("pywebviewFullPath") for f in files])
+
+        doc = self.window.dom.document
+        doc.events.dragover += DOMEventHandler(lambda e: None, True, False, debounce=500)
+        doc.events.drop += DOMEventHandler(on_drop, True, False)
 
 
 def selftest():
@@ -121,6 +181,7 @@ def main():
     api.window = webview.create_window(
         "BigMove " + VERSION, resource("ui", "index.html"), js_api=api,
         width=1120, height=800, min_size=(400, 620), background_color="#0d1015")
+    api.window.events.loaded += api.watch_drops
     webview.start(debug="--debug" in sys.argv)
 
 

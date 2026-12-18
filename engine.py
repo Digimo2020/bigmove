@@ -210,27 +210,57 @@ def is_inside(child, parent):
         return False
 
 
-def list_files(src):
-    """[(full_path, relative_path, size)], [relative empty-or-not dirs]."""
-    files, dirs = [], []
+def scan(src, progress=None, cancel_event=None):
+    """[(full_path, relative_path, size)], [relative dirs].
+
+    Uses os.scandir: on Windows the size comes with the folder listing itself, so no
+    extra disk request per file (much faster than os.walk + getsize on big folders).
+    progress(files, bytes) is called a few times a second while counting."""
     if os.path.isfile(src):
         return [(src, "", os.path.getsize(src))], []
-    for root, dnames, fnames in os.walk(src):
-        rel_root = os.path.relpath(root, src)
-        for d in dnames:
-            dirs.append(os.path.normpath(os.path.join(rel_root, d)))
-        for f in fnames:
-            full = os.path.join(root, f)
-            try:
-                size = os.path.getsize(full)
-            except OSError:
-                size = 0
-            files.append((full, os.path.normpath(os.path.join(rel_root, f)), size))
+    files, dirs = [], []
+    total = 0
+    last = time.monotonic()
+    stack = [(src, "")]
+    while stack:
+        folder, rel_folder = stack.pop()
+        try:
+            it = os.scandir(folder)
+        except OSError:
+            continue
+        with it:
+            for entry in it:
+                rel = os.path.join(rel_folder, entry.name) if rel_folder else entry.name
+                try:
+                    if entry.is_dir():
+                        dirs.append(rel)
+                        if not entry.is_symlink():   # like os.walk: don't follow folder links
+                            stack.append((entry.path, rel))
+                        continue
+                    size = entry.stat().st_size
+                except OSError:
+                    size = 0
+                files.append((entry.path, rel, size))
+                total += size
+        now = time.monotonic()
+        if now - last > 0.15:
+            last = now
+            if cancel_event is not None and cancel_event.is_set():
+                raise Cancelled
+            if progress:
+                progress(len(files), total)
+    if progress:
+        progress(len(files), total)
     return files, dirs
 
 
-def check(src, dst_dir):
-    """Look before starting. Returns facts for the window, or an 'error' text."""
+def list_files(src):
+    return scan(src)
+
+
+def check(src, dst_dir, progress=None, cancel_event=None, listing=None):
+    """Look before starting. Returns facts for the window, or an 'error' text.
+    The file list is kept under "_listing" so the copy can reuse it without counting again."""
     src, dst_dir = os.path.abspath(src), os.path.abspath(dst_dir)
     if not os.path.exists(src):
         return {"error": "The source can't be found."}
@@ -240,7 +270,9 @@ def check(src, dst_dir):
         return {"error": "The destination is inside the folder you are copying."}
     if os.path.realpath(os.path.dirname(src)) == os.path.realpath(dst_dir):
         return {"error": "It is already in that folder. Pick another destination."}
-    files, _ = list_files(src)
+    if listing is None:
+        listing = scan(src, progress, cancel_event)
+    files = listing[0]
     target = os.path.join(dst_dir, os.path.basename(src.rstrip("\\/")))
     return {
         "files": len(files),
@@ -250,13 +282,15 @@ def check(src, dst_dir):
         "same_drive": same_drive(src, dst_dir),
         "free": shutil.disk_usage(dst_dir).free,
         "target": target,
+        "_listing": listing,
     }
 
 
 class Job:
     """One copy or move. Run it in a thread; read `snapshot()` for progress."""
 
-    def __init__(self, src, dst_dir, mode="copy", clash="keep"):
+    def __init__(self, src, dst_dir, mode="copy", clash="keep", listing=None):
+        self.listing = listing               # file list already counted by the window, if any
         self.src = os.path.abspath(src)
         self.dst_dir = os.path.abspath(dst_dir)
         self.mode = mode                         # "copy" or "move"
@@ -339,10 +373,13 @@ class Job:
                 self.samples.append((self.ended, self.done_bytes))
 
     def _run(self):
-        info = check(self.src, self.dst_dir)
+        def counting(n, b):
+            with self.lock:
+                self.total_files, self.total_bytes = n, b
+        info = check(self.src, self.dst_dir, counting, self.cancel_flag, self.listing)
         if "error" in info:
             raise ValueError(info["error"])
-        files, dirs = list_files(self.src)
+        files, dirs = info["_listing"]
         target = info["target"]
         if info["exists"] and self.clash == "keep":
             target = unique_name(target)

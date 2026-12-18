@@ -294,3 +294,12 @@ body[data-view="run"].active #nodeDst .node-ico .dot { fill: currentColor; anima
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   .packet { display: none; }
 }
+
+/* Drag and drop: both boxes light up, the one under the pointer fills in. */
+.end { transition: border-color .18s var(--ease), background-color .18s var(--ease), transform .18s var(--ease); }
+body.dragging .end { border-color: var(--accent); border-style: dashed; }
+body.dragging .end * { pointer-events: none; }
+.end.drop-on { background: var(--accent-soft); transform: scale(1.015); }
+.end.drop-on .end-ico { background: var(--accent); color: var(--accent-ink); }
+.drop-note { margin: 14px 0 0; padding: 12px 16px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .end { transition: none; } .end.drop-on { transform: none; } }

@@ -232,6 +232,32 @@ class EngineTest(unittest.TestCase):
         self.assertGreater(d["total"], 0)
         self.assertTrue(d["name"])
 
+    def test_scan_reports_progress_and_matches_walk(self):
+        seen = []
+        files, dirs = engine.scan(self.src, lambda n, b: seen.append((n, b)))
+        walked = sorted(os.path.relpath(os.path.join(r, f), self.src)
+                        for r, _, fs in os.walk(self.src) for f in fs)
+        self.assertEqual(sorted(f[1] for f in files), walked)
+        self.assertEqual(seen[-1], (4, 2_800_010))
+        self.assertTrue(dirs)
+
+    def test_scan_can_be_cancelled(self):
+        ev = threading.Event()
+        ev.set()
+        for i in range(30):                       # enough folders for a progress check
+            os.makedirs(os.path.join(self.src, "many", str(i)))
+        with mock.patch.object(engine.time, "monotonic", side_effect=[0] + [10 * i for i in range(1, 500)]):
+            with self.assertRaises(engine.Cancelled):
+                engine.scan(self.src, None, ev)
+
+    def test_job_reuses_the_window_count(self):
+        info = engine.check(self.src, self.dst)
+        with mock.patch.object(engine, "scan", side_effect=AssertionError("counted twice")):
+            job = engine.Job(self.src, self.dst, "copy", "keep", info["_listing"])
+            job.run()
+        self.assertEqual(job.state, "done", job.message)
+        self.assertEqual(job.done_files, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

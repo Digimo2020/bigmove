@@ -20,7 +20,7 @@ window.BigMoveDemo = function () {
     cancel: async () => { if (job) job.cancel = true; },
     drive: async () => drive("Backup 2TB", 1863 * GB, 860 * GB),
     reveal: async () => {},
-    version: async () => "1.0.2",
+    version: async () => "demo",
     status: async () => {
       if (!job) return null;
       const now = Date.now(), dt = (now - job.last) / 1000; job.last = now;
