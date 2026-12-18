@@ -77,7 +77,41 @@ class Api:
         return sys.platform
 
 
+def selftest():
+    """Used by the automatic build: proves the packaged app starts, has its window
+    files, and can copy and move, without opening a window. Exit code 0 means OK."""
+    import tempfile
+    try:
+        for name in ("index.html", "style.css", "app.js"):
+            assert os.path.isfile(resource("ui", name)), "missing ui/" + name
+        with tempfile.TemporaryDirectory() as t:
+            src, dst = os.path.join(t, "a", "Box"), os.path.join(t, "b")
+            os.makedirs(os.path.join(src, "sub"))
+            os.makedirs(dst)
+            data = os.urandom(3_000_000)
+            for name in ("one.bin", os.path.join("sub", "two.bin")):
+                with open(os.path.join(src, name), "wb") as f:
+                    f.write(data)
+            job = engine.Job(src, dst, "copy")
+            job.run()
+            assert job.state == "done", job.message
+            with open(os.path.join(dst, "Box", "sub", "two.bin"), "rb") as f:
+                assert f.read() == data, "copy differs"
+            job = engine.Job(os.path.join(dst, "Box"), os.path.join(t, "a"), "move", "keep")
+            job.run()
+            assert job.state == "done" and os.path.isdir(os.path.join(t, "a", "Box (2)")), job.message
+    except Exception as e:
+        try:
+            print("SELFTEST FAILED:", e)
+        except Exception:
+            pass
+        return 1
+    return 0
+
+
 def main():
+    if "--selftest" in sys.argv:
+        sys.exit(selftest())
     api = Api()
     api.window = webview.create_window(
         "BigMove", resource("ui", "index.html"), js_api=api,

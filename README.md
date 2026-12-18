@@ -1,29 +1,98 @@
 # BigMove
 
-A small app for copying or moving big files and folders, to another drive or within the same drive, on **Windows and Mac**. While it works you see the transfer live: files flying from drive to drive, a big percentage ring, how much has been sent, file count, speed, time left, a speed graph, the file being sent right now, and an Activity panel listing every file as it arrives.
+[![Test and build](https://github.com/Digimo2020/bigmove/actions/workflows/build.yml/badge.svg)](https://github.com/Digimo2020/bigmove/actions/workflows/build.yml)
 
-## Safety
-- Checks free space before it starts, and refuses to copy a folder into itself.
-- **Move on the same drive** is instant (a rename; nothing is copied).
-- **Move to another drive** copies everything, checks each file's size, and deletes the originals **only after every file arrived**. If anything fails, the originals are kept.
-- Half-copied files are written as `*.bigmove-part` and renamed only when complete, so **Cancel** never leaves a broken file behind.
-- Name already there? Choose **Keep both** (adds " (2)"), **Replace** or **Skip**.
+**Copy or move big files and folders on Windows and Mac, and watch it happen.**
 
-## Windows
-Needs Python 3.9+ from python.org (tick "Add to PATH") and the Edge WebView2 runtime, which Windows 10/11 already has.
-- Run it: double-click **`Start BigMove (Windows).bat`** (the first run installs what it needs).
-- Make one `BigMove.exe` to copy to other PCs: double-click **`Build BigMove.exe (Windows).bat`** → `dist\BigMove.exe`.
+Pick what to send, pick where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
 
-## Mac
-- Run it: double-click **`Start BigMove (Mac).command`** (the first run installs what it needs).
-- Make `BigMove.app`: run `./build-mac-app.sh` → `dist/BigMove.app`, then drag it into Applications.
+![BigMove copying a folder to another drive](docs/transfer-dark.png)
 
-## Files
-| File | What it is |
+## Download
+
+Get the latest version from the **[Releases page](https://github.com/Digimo2020/bigmove/releases/latest)**.
+
+| System | File | How to start |
+|---|---|---|
+| Windows 10 / 11 | `BigMove.exe` | Double-click it. Nothing to install. |
+| Mac (Apple Silicon: M1 or newer) | `BigMove-Mac.zip` | Unzip, then drag `BigMove.app` into Applications. |
+
+The apps are not signed with a paid developer certificate, so the first start shows a warning:
+
+- **Windows:** click **More info**, then **Run anyway**.
+- **Mac:** open the app once, close the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+On an Intel Mac, use [Run from source](#run-from-source) instead.
+
+## What you see
+
+| Choose | Transfer | Finished |
+|---|---|---|
+| ![Choosing source and destination](docs/setup.png) | ![Transfer in light mode](docs/transfer-light.png) | ![Finished screen](docs/done.png) |
+
+- **Drive to drive view:** file icons fly from the source to the destination, more and faster as the speed rises.
+- **Big percentage ring** with the amount sent so far.
+- **Four numbers:** amount sent, files done, speed, time left.
+- **Speed graph** over time, with the peak.
+- **Now sending:** the current file and its own progress bar.
+- **Destination drive bar** filling up as data arrives.
+- **Activity panel:** every file as it arrives, skipped or failed. You can close it or drag it wider.
+- **Light and dark** theme, or follow the system. It also fits a narrow window:
+
+<img src="docs/phone.png" alt="BigMove in a narrow window" width="280">
+
+## Your files stay safe
+
+- **Checks first.** It counts the files, checks the free space, and refuses to copy a folder into itself.
+- **Move on the same drive is instant.** The folder is renamed; no data is copied.
+- **Move to another drive deletes nothing until everything has arrived.** Each file's size is checked after copying. If even one file fails, all the originals are kept.
+- **Cancel is clean.** A file being copied is written as `name.bigmove-part` and only gets its real name when complete, so a stopped transfer never leaves a broken file.
+- **Same name already there?** Choose **Keep both** (the new one becomes "Photos (2)"), **Replace** or **Skip**.
+- **File dates are kept.**
+
+## How it is tested
+
+Every change is tested automatically on **Windows and Mac** by GitHub ([see the runs](https://github.com/Digimo2020/bigmove/actions)):
+
+1. 14 tests of the copy and move engine: identical copies, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel, full drive, bad destinations.
+2. `BigMove.exe` and `BigMove.app` are built.
+3. Each built app is started with `--selftest`, which makes it copy and move real files and compare them.
+
+What the automatic tests cannot do is click through the window. That was checked by hand on a Mac.
+
+## Run from source
+
+You need [Python 3.9 or newer](https://www.python.org/downloads/). On Windows tick **Add python.exe to PATH** in the installer.
+
+- **Windows:** double-click `Start BigMove (Windows).bat`
+- **Mac:** double-click `Start BigMove (Mac).command`
+
+The first start installs what is needed into a `.venv` folder next to the app.
+
+Or from a terminal:
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+python bigmove.py
+```
+
+## Build the apps yourself
+
+- **Windows:** double-click `Build BigMove.exe (Windows).bat` → `dist\BigMove.exe`
+- **Mac:** run `./build-mac-app.sh` → `dist/BigMove.app`
+
+An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does both for every version tag (`v1.0.0`, …) and attaches them to the release.
+
+## How it is made
+
+| Part | What it does |
 |---|---|
-| `engine.py` | The copying and moving (no window code) |
-| `bigmove.py` | Opens the window and connects it to the engine |
-| `ui/` | The window: `index.html`, `style.css`, `app.js` |
-| `ui/demo.js` | A fake transfer for previewing the look in a browser (`ui/index.html?demo`); the app never uses it |
-
-Run from a terminal: `pip install -r requirements.txt`, then `python bigmove.py`.
+| `engine.py` | All copying and moving. Plain Python, no window code. |
+| `bigmove.py` | Opens the window ([pywebview](https://pywebview.flowrl.com/)) and connects it to the engine. |
+| `ui/index.html`, `ui/style.css`, `ui/app.js` | The window: layout, look and animation. |
+| `ui/demo.js` | A fake transfer for previewing the design in a browser (`ui/index.html?demo`). The app never uses it; the screenshots above were taken with it. |
+| `tests/` | The engine tests: `python -m unittest discover tests` |
+| `.github/workflows/build.yml` | Tests and builds on Windows and Mac. |

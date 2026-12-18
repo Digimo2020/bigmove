@@ -349,5 +349,5 @@
   function ready(a) { api = a; }
   if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);
   else window.addEventListener("pywebviewready", () => ready(window.pywebview.api));
-  if (location.search.includes("demo") && window.BigMoveDemo) ready(window.BigMoveDemo());
+  if (location.search.includes("demo") && window.BigMoveDemo) ready(window.__demoApi = window.BigMoveDemo());
 })();

@@ -1,0 +1,173 @@
+"""Tests for the copy/move engine. Run with:  python -m unittest discover tests"""
+import filecmp
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import engine
+
+
+def tree(root):
+    out = {}
+    for r, dirs, files in os.walk(root):
+        for d in dirs:
+            out[os.path.relpath(os.path.join(r, d), root)] = None
+        for f in files:
+            p = os.path.join(r, f)
+            with open(p, "rb") as fh:
+                out[os.path.relpath(p, root)] = fh.read()
+    return out
+
+
+class EngineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.src = os.path.join(t, "from", "Photos")
+        self.dst = os.path.join(t, "to")
+        os.makedirs(os.path.join(self.src, "sub", "deep"))
+        os.makedirs(os.path.join(self.src, "empty"))
+        os.makedirs(self.dst)
+        for name, size in [("a.jpg", 10), ("b ü.bin", 300_000), (os.path.join("sub", "c.txt"), 0),
+                           (os.path.join("sub", "deep", "big.bin"), 2_500_000)]:
+            with open(os.path.join(self.src, name), "wb") as f:
+                f.write(os.urandom(size))
+        self.before = tree(self.src)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_job(self, mode="copy", clash="keep", src=None):
+        job = engine.Job(src or self.src, self.dst, mode, clash)
+        job.run()
+        return job.snapshot()
+
+    def test_copy_folder_is_identical(self):
+        s = self.run_job()
+        self.assertEqual(s["state"], "done")
+        self.assertEqual(s["done_files"], 4)
+        self.assertEqual(s["done_bytes"], s["total_bytes"])
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+        self.assertEqual(tree(self.src), self.before)          # original untouched
+
+    def test_copy_keeps_file_dates(self):
+        f = os.path.join(self.src, "a.jpg")
+        os.utime(f, (1_600_000_000, 1_600_000_000))
+        self.run_job()
+        self.assertEqual(int(os.path.getmtime(os.path.join(self.dst, "Photos", "a.jpg"))), 1_600_000_000)
+
+    def test_copy_single_file(self):
+        f = os.path.join(self.src, "b ü.bin")
+        s = self.run_job(src=f)
+        self.assertEqual(s["state"], "done")
+        self.assertTrue(filecmp.cmp(f, os.path.join(self.dst, "b ü.bin"), shallow=False))
+
+    def test_keep_both_adds_number(self):
+        self.run_job()
+        self.run_job(clash="keep")
+        self.assertEqual(sorted(os.listdir(self.dst)), ["Photos", "Photos (2)"])
+        self.assertEqual(tree(os.path.join(self.dst, "Photos (2)")), self.before)
+
+    def test_skip_leaves_existing_files(self):
+        self.run_job()
+        target = os.path.join(self.dst, "Photos", "a.jpg")
+        with open(target, "wb") as f:
+            f.write(b"mine")
+        s = self.run_job(clash="skip")
+        self.assertEqual(s["skipped"], 4)
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b"mine")
+
+    def test_replace_overwrites(self):
+        self.run_job()
+        target = os.path.join(self.dst, "Photos", "a.jpg")
+        with open(target, "wb") as f:
+            f.write(b"old")
+        self.run_job(clash="replace")
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_move_same_drive_is_instant(self):
+        s = self.run_job(mode="move")
+        self.assertEqual(s["state"], "done")
+        self.assertTrue(s["instant"])
+        self.assertFalse(os.path.exists(self.src))
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_move_other_drive_copies_then_deletes(self):
+        with mock.patch.object(engine, "same_drive", return_value=False):
+            s = self.run_job(mode="move")
+        self.assertEqual(s["state"], "done")
+        self.assertFalse(s["instant"])
+        self.assertFalse(os.path.exists(self.src))
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_move_keeps_originals_when_a_file_fails(self):
+        real = engine.Job._copy_one
+
+        def flaky(job, src, dst, size):
+            if src.endswith("big.bin"):
+                raise IOError("disk error")
+            return real(job, src, dst, size)
+
+        with mock.patch.object(engine, "same_drive", return_value=False), \
+                mock.patch.object(engine.Job, "_copy_one", flaky):
+            s = self.run_job(mode="move")
+        self.assertEqual(s["state"], "failed")
+        self.assertEqual(s["error_count"], 1)
+        self.assertEqual(tree(self.src), self.before)          # nothing was deleted
+
+    def test_cancel_leaves_no_half_file(self):
+        with mock.patch.object(engine, "CHUNK", 1024):
+            job = engine.Job(self.src, self.dst, "copy")
+            real_tick = job._tick
+
+            def slow_tick(n):
+                real_tick(n)
+                time.sleep(0.0005)
+
+            job._tick = slow_tick
+            t = threading.Thread(target=job.run)
+            t.start()
+            while t.is_alive() and job.snapshot()["done_bytes"] < 50_000:
+                time.sleep(0.001)
+            job.cancel()
+            t.join()
+        self.assertEqual(job.snapshot()["state"], "cancelled")
+        left = [f for _, _, fs in os.walk(self.dst) for f in fs if f.endswith(engine.PART)]
+        self.assertEqual(left, [])
+        self.assertEqual(tree(self.src), self.before)
+
+    def test_refuses_bad_destinations(self):
+        self.assertIn("error", engine.check(self.src, os.path.join(self.src, "sub")))      # into itself
+        self.assertIn("error", engine.check(self.src, os.path.dirname(self.src)))           # already there
+        self.assertIn("error", engine.check(os.path.join(self.src, "nope"), self.dst))      # missing
+        self.assertIn("error", engine.check(self.src, os.path.join(self.dst, "nope")))
+
+    def test_refuses_when_drive_is_full(self):
+        usage = mock.Mock(free=10, total=100, used=90)
+        with mock.patch.object(engine, "same_drive", return_value=False), \
+                mock.patch.object(engine.shutil, "disk_usage", return_value=usage):
+            s = self.run_job()
+        self.assertEqual(s["state"], "failed")
+        self.assertIn("space", s["message"])
+        self.assertEqual(os.listdir(self.dst), [])
+
+    def test_check_counts_files_and_bytes(self):
+        info = engine.check(self.src, self.dst)
+        self.assertEqual(info["files"], 4)
+        self.assertEqual(info["bytes"], 2_800_010)
+        self.assertFalse(info["exists"])
+
+    def test_drive_info(self):
+        d = engine.drive_info(self.dst)
+        self.assertGreater(d["total"], 0)
+        self.assertTrue(d["name"])
+
+
+if __name__ == "__main__":
+    unittest.main()

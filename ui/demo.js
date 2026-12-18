@@ -16,6 +16,7 @@ window.BigMoveDemo = function () {
       job = { t0: Date.now(), done: 0, files: 0, total: 48.6 * GB, n: 1284, recent: [], mode, cancel: false, cur: 0, curSize: 1, curDone: 0, state: "running", last: Date.now(), speed: 0 };
       return true;
     },
+    finish: () => { if (job) { job.t0 -= 41000; job.done = job.total - 1; job.curSize = 1; job.curDone = 0; } },
     cancel: async () => { if (job) job.cancel = true; },
     drive: async () => drive("Backup 2TB", 1863 * GB, 860 * GB),
     reveal: async () => {},
@@ -46,3 +47,30 @@ window.BigMoveDemo = function () {
     },
   };
 };
+
+/* Screenshot helper: index.html?demo&shot=setup|run|done&theme=light|dark sets the scene by itself. */
+window.addEventListener("load", () => {
+  const q = new URLSearchParams(location.search), shot = q.get("shot");
+  if (!shot) return;
+  const $ = (id) => document.getElementById(id), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme");
+  // A still picture can't show motion, so animations are switched off and a few packets are placed by hand.
+  const st = document.createElement("style");
+  st.textContent = "*,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important}";
+  document.head.appendChild(st);
+  const packets = () => [[18, -6, 0], [41, 7, 1], [63, -3, 0], [84, 5, 1]].forEach(([x, y, small]) => {
+    const p = document.createElement("div");
+    p.className = "packet";
+    p.style.cssText = `animation:none!important;left:${x}%;transform:translateY(${y}px) scale(${small ? .7 : 1})`;
+    $("lane").appendChild(p);
+  });
+  (async () => {
+    await wait(200); $("pickSrcFolder").click();
+    await wait(200); $("pickDst").click();
+    await wait(900);
+    if (shot === "setup") return;
+    $("startBtn").click();
+    if (shot === "done") { await wait(3000); window.__demoApi.finish(); }
+    else { await wait(600); packets(); }
+  })();
+});

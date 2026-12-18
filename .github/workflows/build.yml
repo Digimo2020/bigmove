@@ -1,0 +1,81 @@
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: Mac, os: macos-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Test the copy and move engine
+        run: python -m unittest discover tests -v
+
+      - name: Build BigMove.exe
+        if: runner.os == 'Windows'
+        run: pyinstaller --noconfirm --clean --windowed --onefile --name BigMove --add-data "ui;ui" bigmove.py
+      - name: Check the built BigMove.exe starts and copies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\BigMove.exe -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "BigMove.exe self-test failed with exit code $($p.ExitCode)" }
+          Write-Host "BigMove.exe self-test passed"
+
+      - name: Build BigMove.app
+        if: runner.os == 'macOS'
+        run: pyinstaller --noconfirm --clean --windowed --name BigMove --add-data "ui:ui" bigmove.py
+      - name: Check the built BigMove.app starts and copies
+        if: runner.os == 'macOS'
+        run: |
+          dist/BigMove.app/Contents/MacOS/BigMove --selftest
+          echo "BigMove.app self-test passed"
+      - name: Zip BigMove.app
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/BigMove.app dist/BigMove-Mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BigMove-${{ matrix.name }}
+          path: |
+            dist/BigMove.exe
+            dist/BigMove-Mac.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish downloads
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${{ github.ref_name }}" out/BigMove.exe out/BigMove-Mac.zip
+          --repo "${{ github.repository }}" --title "BigMove ${{ github.ref_name }}" --generate-notes
