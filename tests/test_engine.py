@@ -170,20 +170,48 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.src))
         self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
 
-    def test_move_keeps_originals_when_a_file_fails(self):
+    def test_move_carries_on_and_keeps_only_the_failed_original(self):
         real = engine.Job._copy_one
 
-        def flaky(job, src, dst, size):
+        def broken(job, src, dst, size):
             if src.endswith("big.bin"):
                 raise IOError("disk error")
             return real(job, src, dst, size)
 
         with mock.patch.object(engine, "same_drive", return_value=False), \
-                mock.patch.object(engine.Job, "_copy_one", flaky):
+                mock.patch.object(engine, "RETRIES", 1), \
+                mock.patch.object(engine.time, "sleep"), \
+                mock.patch.object(engine.Job, "_copy_one", broken):
             s = self.run_job(mode="move")
         self.assertEqual(s["state"], "failed")
         self.assertEqual(s["error_count"], 1)
-        self.assertEqual(tree(self.src), self.before)          # nothing was deleted
+        remaining = [os.path.relpath(os.path.join(r, f), self.src) for r, _, fs in os.walk(self.src) for f in fs]
+        self.assertEqual([os.path.basename(p) for p in remaining], ["big.bin"])   # only the failed one stays
+        moved = [f for r, _, fs in os.walk(self.dst) for f in fs]
+        self.assertEqual(len(moved), 3)
+        self.assertIn("still in the original place", s["message"])
+        self.assertEqual(s["done_bytes"], 2_800_010 - os.path.getsize(os.path.join(self.src, remaining[0])))
+
+    def test_a_file_that_fails_once_is_tried_again(self):
+        real = engine.Job._copy_bytes
+        failed = []
+
+        def hiccup(job, src, tmp, size):
+            if src.endswith("big.bin") and not failed:
+                failed.append(1)
+                job._tick(1000)
+                job._tick(-1000)
+                raise IOError("USB hiccup")
+            return real(job, src, tmp, size)
+
+        with mock.patch.object(engine, "NATIVE", None), \
+                mock.patch.object(engine.time, "sleep"), \
+                mock.patch.object(engine.Job, "_copy_bytes", hiccup):
+            s = self.run_job()
+        self.assertEqual(s["state"], "done", s["message"])
+        self.assertEqual(s["error_count"], 0)
+        self.assertEqual(s["done_bytes"], 2_800_010)
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
 
     def test_cancel_leaves_no_half_file(self):
         with mock.patch.object(engine, "CHUNK", 1024), mock.patch.object(engine, "NATIVE", None):

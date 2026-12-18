@@ -125,6 +125,43 @@ def _win_native():
     return copy
 
 
+def lp(path):
+    """Windows: allow paths longer than 260 characters (deep folders). Elsewhere: unchanged."""
+    if sys.platform != "win32" or not path:
+        return path
+    p = os.path.abspath(path)
+    if p.startswith("\\\\?\\"):
+        return p
+    if p.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + p[2:]
+    return "\\\\?\\" + p
+
+
+def friendly(e):
+    """Plain words for the usual reasons a single file fails."""
+    import errno
+    code = getattr(e, "errno", None)
+    win = getattr(e, "winerror", None)
+    if code in (errno.EACCES, errno.EPERM) or win in (5,):
+        return "No permission to read or write it (it may be locked or protected)."
+    if win in (32, 33):
+        return "Another program has it open. Close that program and try again."
+    if code == errno.ENOSPC or win in (39, 112):
+        return "The destination drive is full."
+    if code == errno.ENOENT or win in (2, 3):
+        return "It disappeared while copying (it was moved or deleted)."
+    if code == errno.ENAMETOOLONG or win in (206,):
+        return "The name or folder path is too long for the destination."
+    if code == errno.EINVAL or win in (123,):
+        return "The name has characters the destination drive doesn't allow."
+    if code == errno.EIO or win in (23, 1117):
+        return "The drive reported a read/write error."
+    return str(e) or e.__class__.__name__
+
+
+RETRIES = 2                 # a failed file is tried again this many times (USB hiccups, brief locks)
+
+
 def _load_native():
     try:
         if sys.platform == "darwin":
@@ -221,7 +258,7 @@ def scan(src, progress=None, cancel_event=None):
     files, dirs = [], []
     total = 0
     last = time.monotonic()
-    stack = [(src, "")]
+    stack = [(lp(src), "")]
     while stack:
         folder, rel_folder = stack.pop()
         try:
@@ -417,9 +454,12 @@ class Job:
 
         self.state = "running"
         if is_folder:
-            os.makedirs(target, exist_ok=True)
+            os.makedirs(lp(target), exist_ok=True)
             for rel in dirs:
-                os.makedirs(os.path.join(target, rel), exist_ok=True)
+                try:
+                    os.makedirs(lp(os.path.join(target, rel)), exist_ok=True)
+                except OSError:
+                    pass                         # its files will report the problem one by one
 
         quick = self.mode == "move" and info["same_drive"]
         # Pick the method for these drives (see is_fast_drive):
@@ -442,21 +482,27 @@ class Job:
                 self._tick(size)
                 self._finish_file(rel, size, "skipped")
                 return
-            try:
-                os.makedirs(os.path.dirname(d), exist_ok=True)
-                if quick:
-                    os.replace(full, d)          # same drive: rename, no data copied
-                    self._tick(size)
-                else:
-                    self._copy_one(full, d, size)
-                    moved_ok.append(full)
-                self._finish_file(rel, size, "moved" if self.mode == "move" else "copied")
-            except Cancelled:
-                raise
-            except Exception as e:
-                with self.lock:
-                    self.errors.append({"name": rel or os.path.basename(full), "error": str(e)})
-                self._finish_file(rel, size, "error")
+            for attempt in range(RETRIES + 1):
+                try:
+                    os.makedirs(lp(os.path.dirname(d)), exist_ok=True)
+                    if quick:
+                        os.replace(lp(full), lp(d))    # same drive: rename, no data copied
+                        self._tick(size)
+                    else:
+                        self._copy_one(full, d, size)
+                        moved_ok.append((full, rel))
+                    self._finish_file(rel, size, "moved" if self.mode == "move" else "copied")
+                    return
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    if attempt < RETRIES:
+                        time.sleep(0.5 * (attempt + 1))
+                        continue
+                    # give up on this one file only; the rest carries on
+                    with self.lock:
+                        self.errors.append({"name": rel or os.path.basename(full), "error": friendly(e)})
+                    self._finish_file(rel, size, "error")
 
         # Small files go to a few helper threads (the waiting is per file, not per byte);
         # big files are copied one at a time so they get the drive's full speed.
@@ -484,30 +530,45 @@ class Job:
             os.sync()                            # push everything out of memory onto the drive
 
         # Move to another drive: only delete originals once everything arrived
+        # Each original is removed only after its own copy arrived and passed the size
+        # check, so a file that failed simply stays where it was.
         if self.mode == "move":
-            if self.errors:
-                self.state = "failed"
-                self.message = (f"{len(self.errors)} file(s) failed, so the originals "
-                                "were kept. The copies that worked are in the destination.")
-                return
             self.state = "cleaning"
-            for full in moved_ok:
-                os.remove(full)
+            for full, rel in moved_ok:
+                try:
+                    os.remove(lp(full))
+                except OSError as e:
+                    with self.lock:
+                        self.errors.append({"name": rel or os.path.basename(full),
+                                            "error": "Copied, but the original could not be removed: " + friendly(e)})
             if is_folder:
-                remove_empty_dirs(self.src)
+                remove_empty_dirs(lp(self.src))
         if self.errors:
             self.state = "failed"
-            self.message = f"{len(self.errors)} file(s) could not be copied."
+            n = len(self.errors)
+            done = self.done_files - self.skipped - n
+            files = lambda k: f"{k} file" + ("" if k == 1 else "s")
+            if self.mode == "move":
+                self.message = (f"{files(done)} moved. {files(n)} could not be moved and "
+                                + ("is" if n == 1 else "are") + " still in the original place, untouched.")
+            else:
+                self.message = f"{files(done)} copied. {files(n)} could not be copied."
 
     def _copy_one(self, src, dst, size):
+        src, dst = lp(src), lp(dst)
         tmp = dst + PART
         try:
             if os.path.lexists(tmp):
                 os.remove(tmp)
             if not (self.use_native and self._copy_native(src, tmp, size)):
                 self._copy_bytes(src, tmp, size)
-                shutil.copystat(src, tmp)
-            if os.path.getsize(tmp) != size:
+                try:
+                    shutil.copystat(src, tmp)
+                except OSError:
+                    pass                         # some drives can't store dates/permissions: keep the data
+            got = os.path.getsize(tmp)
+            if got != size:
+                self._tick(-min(got, size))
                 raise IOError("Size check failed after copying.")
             os.replace(tmp, dst)
         except BaseException:
@@ -545,15 +606,21 @@ class Job:
 
     def _copy_bytes(self, src, tmp, size):
         buf = memoryview(bytearray(min(CHUNK, max(size, 65536))))   # one reusable buffer
-        with open(src, "rb", buffering=0) as fi, open(tmp, "wb", buffering=0) as fo:
-            while True:
-                if self.cancel_flag.is_set():
-                    raise Cancelled
-                n = fi.readinto(buf)
-                if not n:
-                    break
-                fo.write(buf[:n])
-                self._tick(n)
+        written = 0
+        try:
+            with open(src, "rb", buffering=0) as fi, open(tmp, "wb", buffering=0) as fo:
+                while True:
+                    if self.cancel_flag.is_set():
+                        raise Cancelled
+                    n = fi.readinto(buf)
+                    if not n:
+                        break
+                    fo.write(buf[:n])
+                    written += n
+                    self._tick(n)
+        except Exception:
+            self._tick(-written)                 # this file will be tried again or reported
+            raise
 
 
 def remove_empty_dirs(top):

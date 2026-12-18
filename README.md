@@ -47,7 +47,9 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 
 - **Checks first.** It counts the files, checks the free space, and refuses to copy a folder into itself.
 - **Move on the same drive is instant.** The folder is renamed; no data is copied.
-- **Move to another drive deletes nothing until everything has arrived.** Each file's size is checked after copying. If even one file fails, all the originals are kept.
+- **One bad file doesn't stop the job.** A file that fails is tried again, and if it still fails BigMove skips it, finishes everything else, and lists that file with the reason in plain words (locked, in use, no permission, name too long...).
+- **Move to another drive removes an original only after its copy has arrived** and passed the size check. Files that could not be copied stay where they were, untouched.
+- **Long Windows paths work** (deep folders past the old 260-character limit).
 - **Cancel is clean.** A file being copied is written as `name.bigmove-part` and only gets its real name when complete, so a stopped transfer never leaves a broken file.
 - **Same name already there?** Choose **Keep both** (the new one becomes "Photos (2)"), **Replace** or **Skip**.
 - **File dates are kept.**
