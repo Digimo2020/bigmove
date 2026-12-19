@@ -3,6 +3,7 @@
 No window code here, so it can be tested on its own.
 """
 import os
+import queue
 import shutil
 import sys
 import threading
@@ -247,17 +248,16 @@ def is_inside(child, parent):
         return False
 
 
-def scan(src, progress=None, cancel_event=None):
-    """[(full_path, relative_path, size)], [relative dirs].
+def walk(src, cancel_event=None):
+    """Yield ("dir", rel) and ("file", full_path, rel, size) as they are found, one
+    folder at a time, so copying can start before counting has finished.
 
     Uses os.scandir: on Windows the size comes with the folder listing itself, so no
     extra disk request per file (much faster than os.walk + getsize on big folders).
-    progress(files, bytes) is called a few times a second while counting."""
+    Yields ("tick",) after each folder, so a caller can report progress or stop."""
     if os.path.isfile(src):
-        return [(src, "", os.path.getsize(src))], []
-    files, dirs = [], []
-    total = 0
-    last = time.monotonic()
+        yield ("file", src, "", os.path.getsize(src))
+        return
     stack = [(lp(src), "")]
     while stack:
         folder, rel_folder = stack.pop()
@@ -270,43 +270,192 @@ def scan(src, progress=None, cancel_event=None):
                 rel = os.path.join(rel_folder, entry.name) if rel_folder else entry.name
                 try:
                     if entry.is_dir():
-                        dirs.append(rel)
+                        yield ("dir", rel)
                         if not entry.is_symlink():   # like os.walk: don't follow folder links
                             stack.append((entry.path, rel))
                         continue
                     size = entry.stat().st_size
                 except OSError:
                     size = 0
-                files.append((entry.path, rel, size))
-                total += size
-        now = time.monotonic()
-        if now - last > 0.15:
-            last = now
-            if cancel_event is not None and cancel_event.is_set():
-                raise Cancelled
-            if progress:
-                progress(len(files), total)
+                yield ("file", entry.path, rel, size)
+        if cancel_event is not None and cancel_event.is_set():
+            raise Cancelled
+        yield ("tick",)
+
+
+def scan(src, progress=None, cancel_event=None):
+    """[(full_path, relative_path, size)], [relative dirs].
+    progress(files, bytes) is called a few times a second while counting."""
+    files, dirs = [], []
+    total = 0
+    last = time.monotonic()
+    for item in walk(src):
+        if item[0] == "file":
+            files.append(item[1:])
+            total += item[3]
+        elif item[0] == "dir":
+            dirs.append(item[1])
+        else:
+            now = time.monotonic()
+            if now - last > 0.15:
+                last = now
+                if cancel_event is not None and cancel_event.is_set():
+                    raise Cancelled
+                if progress:
+                    progress(len(files), total)
     if progress:
         progress(len(files), total)
     return files, dirs
+
+
+# -- drive health and drive type (for safety and for turbo) ------------------
+
+def drive_works(folder):
+    """True if a small test file can really be written to this drive.
+
+    os.fsync forces it past Windows' memory cache onto the disk itself. A drive
+    that has dropped off the computer can still look fine in Explorer and accept
+    writes into memory; this is where it fails ("Delayed Write Failed")."""
+    probe = os.path.join(folder, ".bigmove-drive-check-%d.tmp" % os.getpid())
+    try:
+        fd = os.open(lp(probe), os.O_CREAT | os.O_WRONLY | os.O_TRUNC | getattr(os, "O_BINARY", 0))
+        try:
+            os.write(fd, os.urandom(4096))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        return True
+    except OSError:
+        return False
+    finally:
+        try:
+            os.remove(lp(probe))
+        except OSError:
+            pass
+
+
+def drive_kind(path, timeout=3.0):
+    """'ssd', 'hdd' (spinning disk), 'removable' (USB stick, SD card) or 'unknown'.
+    Decides how many files are copied at the same time: several at once is much
+    faster on SSDs and much slower on spinning disks, whose head has to jump.
+
+    Asked on a helper thread: a busy USB drive can take minutes to answer, and
+    then the answer is simply 'unknown' after a few seconds."""
+    out = ["unknown"]
+    t = threading.Thread(target=lambda: out.__setitem__(0, _drive_kind(path)), daemon=True)
+    t.start()
+    t.join(timeout)
+    return out[0]
+
+
+def _drive_kind(path):
+    try:
+        if sys.platform == "win32":
+            return _win_drive_kind(path)
+        if sys.platform == "darwin":
+            import plistlib
+            import subprocess
+            out = subprocess.run(["diskutil", "info", "-plist", mount_point(path)],
+                                 capture_output=True, timeout=10).stdout
+            info = plistlib.loads(out)
+            if info.get("Ejectable") and not info.get("SolidState"):
+                return "removable"
+            return "ssd" if info.get("SolidState") else "hdd"
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _win_drive_kind(path):
+    import ctypes
+    from ctypes import wintypes as wt
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    drive = os.path.splitdrive(os.path.abspath(path))[0]
+    if len(drive) != 2:
+        return "unknown"                         # network share
+    kind = k32.GetDriveTypeW(drive + "\\")
+    if kind == 2:                                # DRIVE_REMOVABLE
+        return "removable"
+    if kind != 3:                                # not DRIVE_FIXED
+        return "unknown"
+
+    class Query(ctypes.Structure):               # STORAGE_PROPERTY_QUERY
+        _fields_ = [("PropertyId", wt.DWORD), ("QueryType", wt.DWORD), ("Extra", ctypes.c_ubyte * 1)]
+
+    class SeekPenalty(ctypes.Structure):         # DEVICE_SEEK_PENALTY_DESCRIPTOR
+        _fields_ = [("Version", wt.DWORD), ("Size", wt.DWORD), ("IncursSeekPenalty", ctypes.c_ubyte)]
+
+    k32.CreateFileW.restype = wt.HANDLE
+    k32.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]
+    k32.DeviceIoControl.argtypes = [wt.HANDLE, wt.DWORD, wt.LPVOID, wt.DWORD, wt.LPVOID, wt.DWORD,
+                                    ctypes.POINTER(wt.DWORD), wt.LPVOID]
+    h = k32.CreateFileW("\\\\.\\" + drive, 0, 3, None, 3, 0, None)   # no access needed for this query
+    if not h or h == wt.HANDLE(-1).value:
+        return "unknown"
+    try:
+        q, out, got = Query(7, 0), SeekPenalty(), wt.DWORD(0)       # 7 = StorageDeviceSeekPenaltyProperty
+        ok = k32.DeviceIoControl(h, 0x2D1400, ctypes.byref(q), ctypes.sizeof(q),   # IOCTL_STORAGE_QUERY_PROPERTY
+                                 ctypes.byref(out), ctypes.sizeof(out), ctypes.byref(got), None)
+        if not ok or got.value < ctypes.sizeof(out):
+            return "unknown"
+        return "hdd" if out.IncursSeekPenalty else "ssd"
+    finally:
+        k32.CloseHandle(h)
+
+
+# Small files at the same time when both drives are SSDs. Measured on an NVMe SSD with
+# 3,000 small files and one 400 MB file: 1 at a time 3.97 s, 4 at a time 1.67 s,
+# 8 at a time 1.76 s. So more than 4 brings nothing; 4 it is.
+TURBO_WORKERS = 4
+
+
+def plan_speed(src, dst, fast):
+    """How many small files to copy at once, and a short note for the window."""
+    if not fast:
+        return 1, "One file at a time (best for USB and external drives)"
+    kinds = {drive_kind(src), drive_kind(dst)}
+    if "hdd" in kinds:
+        return 1, "One file at a time (best for a spinning hard drive)"
+    if "removable" in kinds:
+        return 1, "One file at a time (best for USB sticks and cards)"
+    if kinds == {"ssd"}:
+        return TURBO_WORKERS, f"Turbo: {TURBO_WORKERS} small files at a time (SSD to SSD)"
+    return SMALL_WORKERS, f"{SMALL_WORKERS} small files at a time"
 
 
 def list_files(src):
     return scan(src)
 
 
+def precheck(src, dst_dir):
+    """The quick checks that need no counting. An error text, or None."""
+    src, dst_dir = os.path.abspath(src), os.path.abspath(dst_dir)
+    if not os.path.exists(src):
+        return "The source can't be found."
+    if not os.path.isdir(dst_dir):
+        return "The destination folder can't be found."
+    if os.path.isdir(src) and is_inside(dst_dir, src):
+        return "The destination is inside the folder you are copying."
+    if os.path.realpath(os.path.dirname(src)) == os.path.realpath(dst_dir):
+        return "It is already in that folder. Pick another destination."
+    return None
+
+
+def broken_drive_text(folder):
+    drive = drive_info(folder)
+    name = (drive or {}).get("name") or folder
+    return (f"The destination drive ({name}) is not working: Windows could not save a test file to it. "
+            "It may have been unplugged or be failing. Nothing more is copied there. "
+            "Restart the computer or plug the drive in again, or pick another drive.")
+
+
 def check(src, dst_dir, progress=None, cancel_event=None, listing=None):
     """Look before starting. Returns facts for the window, or an 'error' text.
     The file list is kept under "_listing" so the copy can reuse it without counting again."""
     src, dst_dir = os.path.abspath(src), os.path.abspath(dst_dir)
-    if not os.path.exists(src):
-        return {"error": "The source can't be found."}
-    if not os.path.isdir(dst_dir):
-        return {"error": "The destination folder can't be found."}
-    if os.path.isdir(src) and is_inside(dst_dir, src):
-        return {"error": "The destination is inside the folder you are copying."}
-    if os.path.realpath(os.path.dirname(src)) == os.path.realpath(dst_dir):
-        return {"error": "It is already in that folder. Pick another destination."}
+    err = precheck(src, dst_dir)
+    if err:
+        return {"error": err}
     if listing is None:
         listing = scan(src, progress, cancel_event)
     files = listing[0]
@@ -337,6 +486,13 @@ class Job:
         self._answered = threading.Event()
         self.held_bytes = 0                      # bytes of files on hold (not in the time estimate)
         self.copy_started = None                 # when data really started moving
+        self.counting = False                    # True while files are still being found
+        self.speed_note = ""                     # how it copies, in words (turbo or one at a time)
+        self.workers = 1
+        self._drive_lock = threading.Lock()
+        self._drive_ok = threading.Event()       # cleared while the destination drive is down
+        self._drive_ok.set()
+        self._drive_question = None
         self.src = os.path.abspath(src)
         self.dst_dir = os.path.abspath(dst_dir)
         self.mode = mode                         # "copy" or "move"
@@ -394,6 +550,9 @@ class Job:
                                "kind": q["kind"], "answer": q.get("answer")}
                               for q in self.questions],
                 "held_bytes": self.held_bytes,
+                "counting": self.counting,
+                "speed_note": self.speed_note,
+                "workers": self.workers,
                 "state": self.state, "message": self.message, "mode": self.mode,
                 "instant": self.instant,
                 "total_bytes": self.total_bytes, "done_bytes": self.done_bytes,
@@ -409,6 +568,47 @@ class Job:
     def cancel(self):
         self.cancel_flag.set()
         self._answered.set()                     # wake a job that is waiting for answers
+        self._drive_ok.set()                     # and threads waiting for the drive
+
+    # -- the destination drive stops working --------------------------------
+    def _drive_gate(self):
+        """Called by a copying thread after a file failed. If the destination drive
+        itself is down, pause the whole job behind ONE question (not one per file)
+        and return when it works again, so the caller tries its file once more.
+        Returns False when the drive is fine (the file itself is the problem)."""
+        if drive_works(self.dst_dir):
+            return False
+        if not self.ask:
+            raise ValueError(broken_drive_text(self.dst_dir))
+        with self._drive_lock:
+            if self._drive_ok.is_set():          # first thread to notice: ask once
+                self._drive_ok.clear()
+                with self.lock:
+                    self._qid += 1
+                    self._drive_question = {"id": self._qid, "name": drive_info(self.dst_dir)["name"]
+                                            if drive_info(self.dst_dir) else self.dst_dir,
+                                            "reason": broken_drive_text(self.dst_dir), "size": 0,
+                                            "kind": "drive", "_retry": None, "_skip": None}
+                    self.questions.insert(0, self._drive_question)
+        while not self._drive_ok.wait(0.25):
+            pass
+        if self.cancel_flag.is_set():
+            raise Cancelled
+        return True
+
+    def _answer_drive(self, q, choice):
+        """Answered straight away (copying threads are paused, so nobody else would)."""
+        if choice == "skip":                     # "Stop": end the job, keep what arrived
+            self.cancel()
+            return True
+        if drive_works(self.dst_dir):
+            with self.lock:
+                self.questions = [x for x in self.questions if x is not q]
+                self._drive_question = None
+            self._drive_ok.set()
+        else:
+            q["reason"] = broken_drive_text(self.dst_dir) + " (Checked again just now: still not working.)"
+        return True
 
     # -- files on hold: ask the person, keep the rest going -----------------
     def answer(self, qid, choice):
@@ -416,8 +616,12 @@ class Job:
         if choice not in ("retry", "skip"):
             return False
         with self.lock:
+            q = self._drive_question
+        if q is not None and q["id"] == qid:
+            return self._answer_drive(q, choice)
+        with self.lock:
             for q in self.questions:
-                if q["id"] == qid and not q.get("answer"):
+                if q["id"] == qid and not q.get("answer") and q["kind"] != "drive":
                     q["answer"] = choice
                     self._answered.set()
                     return True
@@ -425,7 +629,7 @@ class Job:
 
     def answer_all(self, choice):
         with self.lock:
-            ids = [q["id"] for q in self.questions if not q.get("answer")]
+            ids = [q["id"] for q in self.questions if not q.get("answer") and q["kind"] != "drive"]
         return sum(self.answer(i, choice) for i in ids)
 
     def _hold(self, name, reason, size, kind, retry, skip):
@@ -439,8 +643,8 @@ class Job:
         """Do what the person chose for each answered file (on the job's own thread)."""
         self._answered.clear()                   # before taking answers, so none is missed
         with self.lock:
-            ready = [q for q in self.questions if q.get("answer")]
-            self.questions = [q for q in self.questions if not q.get("answer")]
+            ready = [q for q in self.questions if q.get("answer") and q["kind"] != "drive"]
+            self.questions = [q for q in self.questions if q not in ready]
             for q in ready:
                 self.held_bytes -= q["size"]
         for q in ready:
@@ -504,33 +708,31 @@ class Job:
                 self.samples.append((self.ended, self.done_bytes))
 
     def _run(self):
-        def counting(n, b):
-            with self.lock:
-                self.total_files, self.total_bytes = n, b
-        info = check(self.src, self.dst_dir, counting, self.cancel_flag, self.listing)
-        if "error" in info:
-            raise ValueError(info["error"])
-        files, dirs = info["_listing"]
-        target = info["target"]
-        if info["exists"] and self.clash == "keep":
+        err = precheck(self.src, self.dst_dir)
+        if err:
+            raise ValueError(err)
+        # Is the destination drive really there? (A drive that dropped off the
+        # computer can still show in Explorer and swallow writes into memory.)
+        if not drive_works(self.dst_dir):
+            raise ValueError(broken_drive_text(self.dst_dir))
+
+        is_folder = os.path.isdir(self.src)
+        target = os.path.join(self.dst_dir, os.path.basename(self.src.rstrip("\\/")))
+        if os.path.exists(target) and self.clash == "keep":
             target = unique_name(target)
-        is_folder = info["is_folder"]
+        same = same_drive(self.src, self.dst_dir)
 
         def dest_of(rel):
             return os.path.join(target, rel) if is_folder else target
 
-        # Plan: which files will really be written
-        work = []
-        for full, rel, size in files:
-            d = dest_of(rel)
-            skip = os.path.exists(d) and self.clash == "skip"
-            work.append((full, rel, size, d, skip))
-        with self.lock:
-            self.total_files = len(work)
-            self.total_bytes = sum(w[2] for w in work)
+        if self.listing is not None:             # the window already counted: use its list
+            files, _dirs = self.listing
+            with self.lock:
+                self.total_files = len(files)
+                self.total_bytes = sum(f[2] for f in files)
 
-        # Same-drive move into a free name: one instant rename
-        if self.mode == "move" and info["same_drive"] and not os.path.exists(target):
+        # Same-drive move into a free name: one instant rename, no counting needed
+        if self.mode == "move" and same and not os.path.exists(target):
             os.rename(self.src, target)
             self.instant = True
             with self.lock:
@@ -542,29 +744,32 @@ class Job:
             self.message = "Moved instantly (same drive)."
             return
 
-        need = sum(w[2] for w in work if not w[4])
-        if not info["same_drive"] and need > shutil.disk_usage(self.dst_dir).free:
-            raise ValueError("Not enough free space on the destination drive.")
+        free_at_start = shutil.disk_usage(self.dst_dir).free
+        if self.listing is not None and not same:
+            need = sum(f[2] for f in self.listing[0]
+                       if not (self.clash == "skip" and os.path.exists(dest_of(f[1]))))
+            if need > free_at_start:
+                raise ValueError("Not enough free space on the destination drive.")
 
         self.state = "running"
         if is_folder:
             os.makedirs(lp(target), exist_ok=True)
-            for rel in dirs:
-                try:
-                    os.makedirs(lp(os.path.join(target, rel)), exist_ok=True)
-                except OSError:
-                    pass                         # its files will report the problem one by one
 
-        quick = self.mode == "move" and info["same_drive"]
-        # Pick the method for these drives (see is_fast_drive):
-        #   both built-in      -> system copier + helper threads for small files
+        quick = self.mode == "move" and same
+        # Pick the method for these drives (see is_fast_drive and plan_speed):
+        #   both built-in      -> system copier; small files several at a time on SSDs
+        #   spinning disk/USB  -> one file at a time (the head would jump between files)
         #   same drive, on Mac -> try an instant clone, else the plain loop
         #   Windows            -> always the system copier (what Explorer uses)
         fast = is_fast_drive(self.src) and is_fast_drive(self.dst_dir)
-        self.clone_only = not fast and sys.platform == "darwin" and info["same_drive"]
+        self.workers, self.speed_note = plan_speed(self.src, self.dst_dir, fast)
+        if quick:
+            self.speed_note = "Same drive: each file is renamed, nothing is copied"
+        self.clone_only = not fast and sys.platform == "darwin" and same
         self.use_native = NATIVE is not None and (fast or sys.platform == "win32" or self.clone_only)
-        workers = SMALL_WORKERS if fast else 1
+        workers = self.workers
         moved_ok = []
+        planned = [0]                            # bytes this job will write (free space check)
 
         def one(full, rel, size, d, skip, small):
             if self.cancel_flag.is_set():
@@ -576,44 +781,110 @@ class Job:
                 self._tick(size)
                 self._finish_file(rel, size, "skipped")
                 return
-            for attempt in range(RETRIES + 1):
-                try:
-                    os.makedirs(lp(os.path.dirname(d)), exist_ok=True)
-                    if quick:
-                        os.replace(lp(full), lp(d))    # same drive: rename, no data copied
-                        self._tick(size)
-                    else:
-                        self._copy_one(full, d, size)
-                        moved_ok.append((full, rel))
-                    self._finish_file(rel, size, "moved" if self.mode == "move" else "copied")
-                    return
-                except Cancelled:
-                    raise
-                except Exception as e:
-                    if attempt < RETRIES:
-                        time.sleep(0.5 * (attempt + 1))
-                        continue
-                    name, reason = rel or os.path.basename(full), friendly(e)
-                    if self.ask:
-                        # put this one file on hold and ask; the rest carries on meanwhile
-                        def skip_it():
-                            self._error(name, "You chose to skip it. " + reason)
-                            self._finish_file(rel, size, "error")
-                        self._hold(name, reason, size, "copy",
-                                   lambda: one(full, rel, size, d, False, False), skip_it)
+            while True:
+                for attempt in range(RETRIES + 1):
+                    try:
+                        os.makedirs(lp(os.path.dirname(d)), exist_ok=True)
+                        if quick:
+                            os.replace(lp(full), lp(d))    # same drive: rename, no data copied
+                            self._tick(size)
+                        else:
+                            self._copy_one(full, d, size)
+                            moved_ok.append((full, rel))
+                        self._finish_file(rel, size, "moved" if self.mode == "move" else "copied")
                         return
-                    # give up on this one file only; the rest carries on
-                    self._error(name, reason)
+                    except Cancelled:
+                        raise
+                    except Exception as e:
+                        if attempt < RETRIES:
+                            time.sleep(0.5 * (attempt + 1))
+                            continue
+                        failure = e
+                # Is it this file, or is the whole destination drive gone? A dead drive
+                # pauses everything behind one question, then this file is tried again.
+                if not self._drive_gate():
+                    break
+            name, reason = rel or os.path.basename(full), friendly(failure)
+            if self.ask:
+                # put this one file on hold and ask; the rest carries on meanwhile
+                def skip_it():
+                    self._error(name, "You chose to skip it. " + reason)
                     self._finish_file(rel, size, "error")
+                self._hold(name, reason, size, "copy",
+                           lambda: one(full, rel, size, d, False, False), skip_it)
+                return
+            # give up on this one file only; the rest carries on
+            self._error(name, reason)
+            self._finish_file(rel, size, "error")
+
+        # Where the files come from: the window's list, or found while copying.
+        found = queue.Queue(maxsize=50_000)
+        END = object()
+
+        def finder():
+            """Counts in the background and hands each file over at once, so copying
+            starts straight away instead of after the whole folder was counted."""
+            try:
+                for item in walk(self.src, self.cancel_flag):
+                    if item[0] == "file":
+                        with self.lock:
+                            self.total_files += 1
+                            self.total_bytes += item[3]
+                    if item[0] != "tick":
+                        found.put(item)
+            except BaseException as e:           # cancelled, or an unreadable source
+                found.put(("error", e))
+            finally:
+                self.counting = False
+                found.put(END)
+
+        def items():
+            if self.listing is not None:
+                files, dirs = self.listing
+                for rel in dirs:
+                    yield ("dir", rel)
+                for f in files:
+                    yield ("file",) + tuple(f)
+                return
+            self.counting = True
+            threading.Thread(target=finder, daemon=True).start()
+            while True:
+                try:
+                    item = found.get(timeout=0.25)
+                except queue.Empty:
+                    if self.cancel_flag.is_set():
+                        raise Cancelled
+                    continue
+                if item is END:
+                    return
+                if item[0] == "error":
+                    if isinstance(item[1], Cancelled):
+                        raise Cancelled
+                    raise item[1]
+                yield item
 
         # Small files go to a few helper threads (the waiting is per file, not per byte);
         # big files are copied one at a time so they get the drive's full speed.
         with ThreadPoolExecutor(max_workers=workers) as pool:
             pending = set()
             try:
-                for full, rel, size, d, skip in work:
+                for item in items():
                     if self._answered.is_set():
                         self._handle_answers()   # an answer came in: act on it between files
+                    if item[0] == "dir":
+                        try:
+                            os.makedirs(lp(os.path.join(target, item[1])), exist_ok=True)
+                        except OSError:
+                            pass                 # its files will report the problem one by one
+                        continue
+                    _, full, rel, size = item
+                    d = dest_of(rel)
+                    skip = self.clash == "skip" and os.path.exists(d)
+                    if not skip and not same:
+                        planned[0] += size
+                        if self.listing is None and planned[0] > free_at_start:
+                            raise ValueError("Not enough free space on the destination drive. The files "
+                                             "that arrived are kept, and nothing was removed from the source.")
                     if workers > 1 and size <= SMALL_FILE and not quick:
                         pending.add(pool.submit(one, full, rel, size, d, skip, True))
                         if len(pending) >= workers * 16:
@@ -626,6 +897,7 @@ class Job:
                     f.result()
             except BaseException:
                 self.cancel_flag.set()           # stop the helpers before leaving
+                self._drive_ok.set()
                 for f in pending:
                     f.cancel()
                 raise
@@ -635,11 +907,13 @@ class Job:
         if hasattr(os, "sync"):
             os.sync()                            # push everything out of memory onto the drive
 
-        # Move to another drive: only delete originals once everything arrived
-        # Each original is removed only after its own copy arrived and passed the size
-        # check, so a file that failed simply stays where it was.
+        # Move to another drive: each original is removed only after its own copy
+        # arrived, passed the size check and was forced onto the disk. And not at all
+        # if the destination drive stopped working in the meantime.
         if self.mode == "move":
             self.state = "cleaning"
+            if moved_ok and not drive_works(self.dst_dir):
+                raise ValueError(broken_drive_text(self.dst_dir) + " No originals were removed.")
             for full, rel in moved_ok:
                 self._remove_original(full, rel)
             self._wait_for_answers()
@@ -693,6 +967,11 @@ class Job:
             if got != size:
                 self._tick(-min(got, size))
                 raise IOError("Size check failed after copying.")
+            if self.mode == "move":
+                # The original will be deleted: make sure the copy is on the disk
+                # itself, not only in Windows' memory cache.
+                with open(tmp, "rb+") as fh:
+                    os.fsync(fh.fileno())
             os.replace(tmp, dst)
         except BaseException:
             if os.path.lexists(tmp):

@@ -4,6 +4,7 @@ Works on Windows and Mac. Start it with:  python bigmove.py
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -14,7 +15,7 @@ import webview
 import engine
 import tray
 
-VERSION = "1.0.4"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.0.5"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -61,6 +62,19 @@ class Api:
 
     def check(self, src, dst):
         return self._public(engine.check(src, dst))
+
+    def precheck(self, src, dst):
+        """The quick checks, done before counting, so Start can be pressed at once:
+        copying begins while the files are still being counted."""
+        err = engine.precheck(src, dst)
+        if err:
+            return {"error": err}
+        if not engine.drive_works(dst):
+            return {"error": engine.broken_drive_text(dst)}
+        src, dst = os.path.abspath(src), os.path.abspath(dst)
+        target = os.path.join(dst, os.path.basename(src.rstrip("\\/")))
+        return {"same_drive": engine.same_drive(src, dst), "free": shutil.disk_usage(dst).free,
+                "exists": os.path.exists(target), "is_folder": os.path.isdir(src), "target": target}
 
     def check_start(self, src, dst):
         """Count in the background so the window stays live; check_status shows progress."""

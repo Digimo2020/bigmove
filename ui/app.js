@@ -8,6 +8,7 @@
   const state = { src: null, dst: null, info: null, timer: null, speeds: [], peak: 0,
                   lastRecentKey: "", lastDone: 0, packetClock: 0, lastFrame: 0 };
   let api = null;
+  let fig = null;                                   // the transfer figure (flowfig.js)
 
   // ---------- formatting ----------
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -153,14 +154,23 @@
 
   let checkRun = 0;
   async function refreshCheck() {
-    state.info = null;
+    state.info = null; state.pre = null;
     const run = ++checkRun;
     if (!state.src || !state.dst) { updateSummary(); return; }
     updateSummary();
     const counting = (n, b) => {
+      const early = state.pre && !state.pre.error;
       $("summary").innerHTML = `<div class="sum-card counting"><span class="pill wait">Counting files…</span>`
-        + (n ? `<span><b>${plural(n, "file")}</b></span><span><b>${bytes(b)}</b> so far</span>` : "") + `</div>`;
+        + (n ? `<span><b>${plural(n, "file")}</b></span><span><b>${bytes(b)}</b> so far</span>` : "")
+        + (early ? `<span class="muted">You can start now: BigMove keeps counting while it copies.</span>` : "") + `</div>`;
+      updateSummary();
     };
+    if (api.precheck) {                            // the quick checks first, so Start works at once
+      const pre = await api.precheck(state.src.path, state.dst.path);
+      if (run !== checkRun) return;
+      state.pre = pre;
+      if (pre.error) { state.info = pre; updateSummary(); return; }
+    }
     counting(0, 0);
     if (!api.check_start) {                        // browser demo
       state.info = await api.check(state.src.path, state.dst.path);
@@ -180,9 +190,13 @@
   function updateSummary() {
     const info = state.info, s = $("summary"), btn = $("startBtn");
     if (!info && state.src && state.dst && s.querySelector(".counting")) {
-      // still counting: only refresh the button text and leave the live count alone
-      btn.textContent = "Start " + (mode() === "move" ? "moving" : "copying");
-      btn.disabled = true;
+      // still counting: leave the live count alone. Start already works when the
+      // quick checks passed; the copy then counts as it goes.
+      const early = !!(state.pre && !state.pre.error);
+      btn.textContent = "Start " + (mode() === "move" ? "moving" : "copying") + (early ? " now" : "");
+      btn.disabled = !early;
+      $("clashSet").hidden = !(early && state.pre.exists);
+      document.querySelector(".route").classList.toggle("ready", early);
       return;
     }
     const verb = mode() === "move" ? "moving" : "copying";
@@ -215,18 +229,13 @@
   $("startBtn").onclick = async () => {
     const ok = await api.start(state.src.path, state.dst.path, mode(), clash());
     if (!ok) return;
-    Object.assign(state, { speeds: [], peak: 0, lastRecentKey: "", lastLogged: 0, targetPct: 0, lastDone: 0, packetClock: 0 });
+    Object.assign(state, { speeds: [], peak: 0, lastRecentKey: "", lastLogged: 0, targetPct: 0, lastDone: 0 });
     $("log").innerHTML = "";
-    $("nodeSrc").querySelector(".node-name").textContent = state.src.drive?.name || "Source";
-    $("nodeDst").querySelector(".node-name").textContent = state.dst.drive?.name || "Destination";
-    $("nodeSrc").querySelector(".node-sub").textContent = mode() === "move" ? "Moving from" : "Copying from";
-    $("nodeDst").querySelector(".node-sub").textContent = "to " + state.dst.name;
-    const d = state.dst.drive, dst = $("nodeDst");
-    if (d) {
-      dst.querySelector(".cap-used").style.width = (d.used / d.total * 100) + "%";
-      dst.querySelector(".cap-add").style.width = "0";
-      dst.querySelector(".cap-todo").style.width = (state.info.same_drive ? 0 : state.info.bytes / d.total * 100) + "%";
-    }
+    $("fcRoute").textContent = `${state.src.drive?.name || "Source"} → ${state.dst.drive?.name || "Destination"} · ${state.dst.name}`;
+    $("fcRoute").title = state.src.path + "  →  " + state.dst.path;
+    $("fcMode").textContent = ""; $("fcRate").textContent = "rate –";
+    if (!fig && window.FlowFig) fig = window.FlowFig($("fig"));
+    fig && fig.set({ active: true, mbps: 0, pct: 0, lanes: 1, held: 0 });
     paintPct(0);
     body.dataset.view = "run";
     body.classList.add("active");
@@ -258,16 +267,30 @@
     state.targetPct = pct;
     if (reduceMotion || performance.now() - state.lastFrame > 500) paintPct(pct);
     const asks = s.questions || [];
+    // While still counting, the totals only grow: say "at least"
+    const atLeast = s.counting ? "at least " : "";
     $("gaugeSub").textContent = s.state === "checking" ? (s.total_files ? "Counting · " + plural(s.total_files, "file") : "Getting ready")
       : s.state === "cleaning" ? "Removing originals"
       : s.state === "waiting" ? "Waiting for your answer"
-      : `${bytes(s.done_bytes)} of ${bytes(s.total_bytes)}`;
+      : `${bytes(s.done_bytes)} of ${atLeast}${bytes(s.total_bytes)}`;
 
     $("tSent").textContent = bytes(s.done_bytes);
-    $("tSentSub").textContent = "of " + bytes(s.total_bytes);
+    $("tSentSub").textContent = "of " + atLeast + bytes(s.total_bytes);
     $("tFiles").textContent = s.done_files.toLocaleString();
-    $("tFilesSub").textContent = "of " + s.total_files.toLocaleString() + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "") + (asks.length ? ` · ${asks.length} waiting for you` : "");
+    $("tFilesSub").textContent = "of " + atLeast + s.total_files.toLocaleString() + (s.counting ? " · still counting" : "") + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "") + (asks.length ? ` · ${asks.length} waiting for you` : "");
     $("tSpeed").textContent = s.speed > 0 ? bytes(s.speed) : "–";
+    $("tSpeedSub").textContent = s.speed_note ? s.speed_note.replace(/ \(.*\)$/, "") : "per second";
+
+    // the figure and its corner read-outs
+    const turbo = /^Turbo/.test(s.speed_note || "");
+    $("fcMode").textContent = turbo ? "turbo ×" + s.workers : s.workers === 1 && s.speed_note ? "one at a time" : s.speed_note ? s.workers + " at a time" : "";
+    $("fcMode").classList.toggle("turbo", turbo);
+    $("fcRate").textContent = s.speed > 0 ? "rate " + bytes(s.speed) + "/s" : "rate –";
+    $("fcState").textContent = asks.length ? plural(asks.length, "file") + " on hold"
+      : { checking: "counting", running: s.counting ? (s.mode === "move" ? "moving" : "copying") + " · counting" : (s.mode === "move" ? "moving" : "copying"),
+          waiting: "waiting for you", cleaning: "removing originals", done: "done", failed: "stopped", cancelled: "stopped" }[s.state] || s.state;
+    if (fig) fig.set({ active: ["running", "checking"].includes(s.state) && !(s.state === "running" && asks.length && s.speed <= 0),
+      mbps: s.speed / 1048576, pct, lanes: turbo ? 3 : s.workers > 1 ? 2 : 1, held: asks.length });
     // The time left is always filled in: a number as soon as any data has moved,
     // otherwise words that say why there is no number yet.
     const left = timeLeft(s, asks);
@@ -282,12 +305,6 @@
     $("curName").textContent = "\u200E" + (s.current || "–");
     $("curSize").textContent = s.current_size ? `${bytes(s.current_done)} of ${bytes(s.current_size)}` : "";
     $("curBar").style.width = s.current_size ? Math.min(100, s.current_done / s.current_size * 100) + "%" : "0";
-
-    const d = state.dst.drive, dst = $("nodeDst");
-    if (d && !state.info.same_drive) {
-      dst.querySelector(".cap-add").style.width = (s.done_bytes / d.total * 100) + "%";
-      dst.querySelector(".cap-todo").style.width = ((s.total_bytes - s.done_bytes) / d.total * 100) + "%";
-    }
 
     if (s.state === "running") {
       state.speeds.push(s.speed);
@@ -305,6 +322,7 @@
     if (s.state === "waiting" || (s.left === 0 && asks.length)) return "Waiting for you";
     if (s.state === "cleaning") return s.left ? duration(s.left) : "Almost done";
     if (s.left == null) return "Estimating…";
+    if (s.counting) return "≥ " + duration(Math.max(1, s.left));   // more files may still be found
     return s.left < 1 ? "Almost done" : duration(s.left);
   }
 
@@ -312,8 +330,11 @@
   function renderAsk(s, asks) {
     $("askCard").hidden = !asks.length;
     if (!asks.length) { state.askKey = ""; return; }
-    $("askTitle").textContent = asks.length === 1 ? "1 file needs your answer" : `${asks.length} files need your answer`;
-    $("askNote").textContent = s.state === "waiting"
+    const drive = asks.find((q) => q.kind === "drive");
+    $("askTitle").textContent = drive ? "The destination drive stopped working"
+      : asks.length === 1 ? "1 file needs your answer" : `${asks.length} files need your answer`;
+    $("askNote").textContent = drive ? "Copying is paused. Plug the drive back in or restart, then press Try again. Stop keeps what already arrived."
+      : s.state === "waiting"
       ? "Everything else is finished. BigMove is waiting for your answer."
       : "BigMove keeps sending the other files while you decide.";
     $("retryAll").hidden = $("skipAll").hidden = asks.length < 2;
@@ -325,7 +346,7 @@
       `<span class="ask-name" title="${esc(q.name)}">&lrm;${esc(q.name)}</span>` +
       `<span class="ask-btns">` + (q.answer
         ? `<span class="muted">${q.answer === "retry" ? "Trying again…" : "Skipping…"}</span>`
-        : `<button class="mini-btn go" data-do="retry">Try again</button><button class="mini-btn" data-do="skip">${q.kind === "remove" ? "Leave it" : "Skip"}</button>`) +
+        : `<button class="mini-btn go" data-do="retry">Try again</button><button class="mini-btn" data-do="skip">${q.kind === "remove" ? "Leave it" : q.kind === "drive" ? "Stop" : "Skip"}</button>`) +
       `</span><span class="ask-why">${esc(q.reason)}</span></li>`).join("");
   }
   $("askList").addEventListener("click", async (e) => {
@@ -361,38 +382,19 @@
       || `<li class="empty">Files will appear here as they arrive.</li>`;
   }
 
-  // Flying file packets: more and faster as the speed goes up
-  // Ring and lane glide smoothly towards the real percentage
+  // The ring glides towards the real percentage; the figure's belt runs at the real speed
   function paintPct(p) {
     state.shownPct = p;
     $("ringFill").style.strokeDashoffset = (552.92 * (1 - p / 100)).toFixed(2) + "px";
-    $("laneFill").style.width = p + "%";
   }
   function frame(t) {
-    if (body.dataset.view !== "run") return;
+    if (body.dataset.view !== "run") { state.lastFrame = 0; return; }
     const dt = state.lastFrame ? Math.min(100, t - state.lastFrame) : 16;
     state.lastFrame = t;
     const cur = state.shownPct || 0, tgt = state.targetPct || 0;
     if (Math.abs(tgt - cur) > 0.01) paintPct(cur + (tgt - cur) * Math.min(1, dt / 180));
-    if (!reduceMotion && body.classList.contains("active") && state.rate > 0) {
-      const mbps = state.rate / 1048576;
-      const perSec = Math.min(9, 1.2 + Math.log2(1 + mbps) * 0.9);
-      state.packetClock += dt / 1000 * perSec;
-      while (state.packetClock >= 1) { state.packetClock -= 1; spawnPacket(mbps); }
-    }
+    if (fig) fig.tick(dt);
     requestAnimationFrame(frame);
-  }
-  function spawnPacket(mbps) {
-    const lane = $("lane");
-    if (lane.childElementCount > 18) return;
-    const p = document.createElement("div");
-    p.className = "packet" + (Math.random() < .35 ? " small" : "");
-    const dur = Math.max(0.7, 2.1 - Math.log2(1 + mbps) * 0.13);
-    p.style.setProperty("--w", lane.clientWidth + "px");
-    p.style.setProperty("--dur", dur + "s");
-    p.style.setProperty("--y", (Math.random() * 22 - 11).toFixed(1) + "px");
-    p.addEventListener("animationend", () => p.remove());
-    lane.appendChild(p);
   }
 
   // Speed chart (canvas)
@@ -456,9 +458,9 @@
     body.dataset.view = "done";
     $("cancelBtn").textContent = "Cancel";
   }
-  $("revealBtn").onclick = () => api.reveal(state.info?.target || state.dst.path);
+  $("revealBtn").onclick = () => api.reveal(state.info?.target || state.pre?.target || state.dst.path);
   $("againBtn").onclick = () => {
-    state.src = null; state.info = null;
+    state.src = null; state.info = null; state.pre = null;
     const c = $("fromCard");
     c.className = "end empty";
     c.querySelector(".end-name").textContent = "Nothing chosen yet";

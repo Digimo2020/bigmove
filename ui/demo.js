@@ -52,7 +52,11 @@ window.BigMoveDemo = function () {
         total_bytes: job.total, done_bytes: job.done, total_files: job.n, done_files: job.files, skipped: Math.floor(job.files / 97),
         current: job.cur, current_size: job.curSize, current_done: job.curDone, speed: job.state === "running" ? job.speed : 0, elapsed,
         left: job.speed ? (job.total - job.done) / job.speed : null, recent: job.recent.slice(-12), errors: [], error_count: 0,
-        questions: job.questions.map((q) => ({ ...q })), held_bytes: 0 };
+        questions: job.questions.map((q) => ({ ...q })), held_bytes: 0,
+        // the first seconds: copying already runs while the files are still being counted
+        counting: job.state === "running" && elapsed < 8,
+        speed_note: /one/.test(location.search) ? "One file at a time (best for a spinning hard drive)" : "Turbo: 4 small files at a time (SSD to SSD)",
+        workers: /one/.test(location.search) ? 1 : 4 };
     },
   };
 };

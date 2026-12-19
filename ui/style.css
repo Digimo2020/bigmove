@@ -208,37 +208,32 @@ h1 { font-size: clamp(28px, 4vw, 38px); line-height: 1.15; letter-spacing: -.025
 @keyframes blink { 50% { opacity: .3; } }
 
 /* ---------- Transfer view ---------- */
-.flow { display: grid; grid-template-columns: 116px 1fr 116px; align-items: center; gap: 10px; margin: 10px 0 8px; }
-.node { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; min-width: 0; }
-.node-ico { width: 58px; height: 58px; padding: 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); box-shadow: var(--shadow); }
-#nodeDst .node-ico { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-body[data-view="run"].active #nodeSrc .node-ico .dot,
-body[data-view="run"].active #nodeDst .node-ico .dot { fill: currentColor; animation: blink .5s steps(2) infinite; }
-.node-name { font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-sub { font-size: 13px; color: var(--muted); }
-.node .cap.mini { width: 100%; margin-top: 4px; }
-.node .cap.mini .cap-bar { height: 6px; }
-
-.lane { position: relative; height: 64px; }
-.lane-track { position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 9px; background: var(--surface-2); overflow: hidden; }
-.lane-fill { height: 100%; width: 0; background: var(--accent); border-radius: 9px; }
-.packet {
-  position: absolute; top: 50%; left: 0; width: 22px; height: 28px; margin: -14px 0 0 -11px;
-  border-radius: 5px 9px 5px 5px; background: var(--surface); border: 1.5px solid var(--accent);
-  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--accent) 70%, transparent);
-  animation: travel var(--dur, 1.6s) cubic-bezier(.45, .05, .35, 1) forwards;
-  will-change: transform, opacity;
+/* The figure: a line drawing in the Hairline style. Plates are filled with the card's
+   colour, edges are thin, and the accent is the only highlight. */
+.figcard {
+  position: relative; margin: 4px 0 14px; padding: 16px 12px 14px; border-radius: var(--r);
+  background: var(--surface); border: 1px solid var(--line);
+  --hl-plate: var(--surface);
+  --hl-edge: color-mix(in srgb, var(--muted) 80%, var(--surface));
+  --hl-mid: color-mix(in srgb, var(--muted) 45%, var(--surface));
+  --hl-lo: color-mix(in srgb, var(--muted) 22%, var(--surface));
 }
-.packet::before { content: ""; position: absolute; left: 4px; right: 4px; top: 8px; height: 2px; border-radius: 2px; background: var(--accent); opacity: .55; box-shadow: 0 5px 0 var(--accent), 0 10px 0 var(--accent); }
-.packet.small { transform: scale(.7); }
-@keyframes travel {
-  0% { transform: translateX(0) translateY(var(--y, 0)) scale(.6); opacity: 0; }
-  12% { opacity: 1; transform: translateX(calc(var(--w) * .12)) translateY(calc(var(--y, 0) * .4)) scale(1); }
-  88% { opacity: 1; }
-  100% { transform: translateX(var(--w)) translateY(0) scale(.6); opacity: 0; }
-}
+.fig { display: block; width: 100%; height: auto; max-height: 122px; stroke-width: 1; overflow: visible; }
+.fig path, .fig ellipse { vector-effect: non-scaling-stroke; }
+.fig .sil { fill: var(--hl-plate); stroke: var(--hl-edge); }
+.fig .crease { fill: none; stroke: var(--hl-lo); }
+.fig .base .sil { stroke: var(--hl-mid); }
+.fig .rollers path, .fig .slot { stroke: var(--hl-lo); }
+.fig .dst > .sil { stroke: var(--hl-edge); }
+.fig .dot { fill: var(--hl-lo); stroke: none; }
+.fig .dot.on { fill: var(--accent); }
+body.active .fig .dst > .sil { stroke: var(--accent); }   /* the one bright edge: where data arrives */
+.fc { position: absolute; font: 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc.tl { top: 10px; left: 14px; } .fc.tr { top: 10px; right: 14px; text-align: right; }
+.fc.bl { bottom: 9px; left: 14px; } .fc.br { bottom: 9px; right: 14px; text-align: right; text-transform: none; }
+.fc.tr.turbo { color: var(--accent); }
 
-.gauge { position: relative; width: min(300px, 72vw); aspect-ratio: 1; margin: 6px auto 22px; }
+.gauge { position: relative; width: min(236px, 62vw); aspect-ratio: 1; margin: 0 auto 16px; }
 .ring { width: 100%; height: 100%; transform: rotate(-90deg); stroke-width: 10; }
 .ring-track { stroke: var(--surface-2); }
 .ring-fill { stroke: var(--accent); stroke-dasharray: 552.92; stroke-dashoffset: 552.92; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent)); }
@@ -304,14 +299,13 @@ body[data-view="run"].active #nodeDst .node-ico .dot { fill: currentColor; anima
   .view { padding: 10px 18px 40px; }
   .route { grid-template-columns: 1fr; }
   .route-link { transform: rotate(90deg); height: 28px; }
-  .flow { grid-template-columns: 84px 1fr 84px; }
-  .node-ico { width: 48px; height: 48px; padding: 11px; }
+  .fc.tr { display: none; }
+  .fc.tl { max-width: 90%; }
   .tile-value { font-size: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
-  .packet { display: none; }
 }
 
 /* Drag and drop: both boxes light up, the one under the pointer fills in. */

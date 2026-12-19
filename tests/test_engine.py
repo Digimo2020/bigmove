@@ -245,13 +245,26 @@ class EngineTest(Folder):
         self.assertIn("error", engine.check(self.src, os.path.join(self.dst, "nope")))
 
     def test_refuses_when_drive_is_full(self):
+        # Counted first (the window's list): refused before anything is written.
+        listing = engine.scan(self.src)
         usage = mock.Mock(free=10, total=100, used=90)
         with mock.patch.object(engine, "same_drive", return_value=False), \
                 mock.patch.object(engine.shutil, "disk_usage", return_value=usage):
-            s = self.run_job()
+            job = engine.Job(self.src, self.dst, "copy", "keep", listing)
+            job.run()
+        self.assertEqual(job.state, "failed")
+        self.assertIn("space", job.message)
+        self.assertEqual(os.listdir(self.dst), [])
+
+    def test_stops_when_drive_fills_while_still_counting(self):
+        # Started before counting finished: stops as soon as the next file won't fit.
+        usage = mock.Mock(free=400_000, total=10 ** 9, used=0)
+        with mock.patch.object(engine, "same_drive", return_value=False), \
+                mock.patch.object(engine.shutil, "disk_usage", return_value=usage):
+            s = self.run_job(mode="move")
         self.assertEqual(s["state"], "failed")
         self.assertIn("space", s["message"])
-        self.assertEqual(os.listdir(self.dst), [])
+        self.assertEqual(tree(self.src), self.before)          # a move removed nothing
 
     def test_check_counts_files_and_bytes(self):
         info = engine.check(self.src, self.dst)
@@ -402,6 +415,119 @@ class AskTest(Folder):
             s = self.finish()
         self.assertEqual(s["state"], "done", s["message"])
         self.assertEqual([f for _, _, fs in os.walk(self.src) for f in fs], [])
+
+
+class DriveTest(Folder):
+    """The destination drive itself stops working (unplugged, failing)."""
+
+    def test_refuses_a_broken_drive_before_writing(self):
+        with mock.patch.object(engine, "drive_works", return_value=False):
+            s = self.run_job()
+        self.assertEqual(s["state"], "failed")
+        self.assertIn("is not working", s["message"])
+        self.assertEqual(os.listdir(self.dst), [])
+
+    def test_drive_dies_mid_copy_asks_once_then_carries_on(self):
+        dead = {"on": True}
+        real = engine.Job._copy_one
+
+        def copy(job, src, dst, size):
+            if dead["on"]:
+                raise OSError(22, "Invalid argument")
+            return real(job, src, dst, size)
+
+        works = iter([True])                           # fine at the start, then dead
+        with mock.patch.object(engine.Job, "_copy_one", copy), \
+                mock.patch.object(engine, "RETRIES", 0), \
+                mock.patch.object(engine, "drive_works", lambda d: next(works, not dead["on"])):
+            job = engine.Job(self.src, self.dst, "copy", ask=True)
+            t = threading.Thread(target=job.run, daemon=True)
+            t.start()
+            end = time.time() + 10
+            while time.time() < end and not job.snapshot()["questions"]:
+                time.sleep(0.01)
+            time.sleep(0.3)                            # give other files the chance to fail too
+            qs = job.snapshot()["questions"]
+            self.assertEqual([q["kind"] for q in qs], ["drive"])   # one question, not one per file
+            self.assertTrue(job.answer(qs[0]["id"], "retry"))      # still dead: stays
+            self.assertEqual(len(job.snapshot()["questions"]), 1)
+            dead["on"] = False                                     # plugged back in
+            self.assertTrue(job.answer(qs[0]["id"], "retry"))
+            t.join(10)
+        self.assertEqual(job.state, "done", job.message)
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_stop_on_a_dead_drive(self):
+        works = iter([True])
+        with mock.patch.object(engine.Job, "_copy_one", side_effect=OSError(22, "x")), \
+                mock.patch.object(engine, "RETRIES", 0), \
+                mock.patch.object(engine, "drive_works", lambda d: next(works, False)):
+            job = engine.Job(self.src, self.dst, "copy", ask=True)
+            t = threading.Thread(target=job.run, daemon=True)
+            t.start()
+            end = time.time() + 10
+            while time.time() < end and not job.snapshot()["questions"]:
+                time.sleep(0.01)
+            job.answer(job.snapshot()["questions"][0]["id"], "skip")
+            t.join(10)
+        self.assertEqual(job.state, "cancelled")
+
+    def test_a_move_keeps_every_original_if_the_drive_dies_before_cleanup(self):
+        works = iter([True])                           # fine at the start, dead at the end
+        with mock.patch.object(engine, "same_drive", return_value=False), \
+                mock.patch.object(engine, "drive_works", lambda d: next(works, False)):
+            s = self.run_job(mode="move")
+        self.assertEqual(s["state"], "failed")
+        self.assertIn("No originals were removed", s["message"])
+        self.assertEqual(tree(self.src), self.before)
+
+
+class StreamTest(Folder):
+    def test_copying_starts_before_counting_ends(self):
+        gate = threading.Event()
+        real_walk = engine.walk
+
+        def slow_walk(src, cancel=None):
+            for i, item in enumerate(real_walk(src, cancel)):
+                yield item
+                if item[0] == "file" and not gate.is_set():
+                    gate.wait(10)                      # counting stalls after the first file
+        with mock.patch.object(engine, "walk", slow_walk):
+            job = engine.Job(self.src, self.dst, "copy")
+            t = threading.Thread(target=job.run, daemon=True)
+            t.start()
+            end = time.time() + 10
+            while time.time() < end and job.snapshot()["done_files"] < 1:
+                time.sleep(0.01)
+            s = job.snapshot()
+            self.assertEqual(s["done_files"], 1)       # one file already copied...
+            self.assertTrue(s["counting"])             # ...while still counting
+            gate.set()
+            t.join(10)
+        self.assertEqual(job.state, "done", job.message)
+        self.assertFalse(job.counting)
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+
+class SpeedPlanTest(unittest.TestCase):
+    def plan(self, a, b, fast=True):
+        kinds = {"A": a, "B": b}
+        with mock.patch.object(engine, "drive_kind", lambda p: kinds[p]):
+            return engine.plan_speed("A", "B", fast)
+
+    def test_turbo_only_ssd_to_ssd(self):
+        self.assertEqual(self.plan("ssd", "ssd")[0], engine.TURBO_WORKERS)
+        self.assertIn("Turbo", self.plan("ssd", "ssd")[1])
+        self.assertEqual(self.plan("hdd", "ssd")[0], 1)
+        self.assertEqual(self.plan("ssd", "removable")[0], 1)
+        self.assertEqual(self.plan("ssd", "unknown")[0], engine.SMALL_WORKERS)
+        self.assertEqual(self.plan("ssd", "ssd", fast=False)[0], 1)
+
+    def test_drive_kind_and_health_on_this_machine(self):
+        here = tempfile.gettempdir()
+        self.assertIn(engine.drive_kind(here), ("ssd", "hdd", "removable", "unknown"))
+        self.assertTrue(engine.drive_works(here))
+        self.assertFalse(engine.drive_works(os.path.join(here, "no-such-folder-bigmove")))
 
 
 class FriendlyTest(unittest.TestCase):

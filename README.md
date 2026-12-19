@@ -32,7 +32,7 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 |---|---|---|
 | ![Choosing source and destination](docs/setup.png) | ![Transfer in light mode](docs/transfer-light.png) | ![Finished screen](docs/done.png) |
 
-- **Drive to drive view:** file icons fly from the source to the destination, more and faster as the speed rises.
+- **Drive to drive view:** a quiet line drawing (in the style of [Hairline](https://github.com/lucasmarkes/hairline)): files ride a belt from the source drive into the destination at the real speed, three lanes in turbo. Ten dots on the destination light up as it fills, and files waiting for your answer are set down beside the source.
 - **Big percentage ring** with the amount sent so far.
 - **Four numbers:** amount sent, files done, speed, time left.
 - **Speed graph** over time, with the peak.
@@ -47,7 +47,8 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 
 ## Your files stay safe
 
-- **Checks first.** It counts the files, checks the free space, and refuses to copy a folder into itself.
+- **Starts at once.** Copying begins while the files are still being counted; the totals and time left say "at least" until counting is done. Free space is still checked: against the full count when it is ready, or file by file while counting, and it stops cleanly (keeping what arrived) if the drive would fill. It also refuses to copy a folder into itself.
+- **Checks the destination drive really works.** Before copying, BigMove saves a small test file and forces it onto the disk. A drive that has dropped off the computer can still show in Explorer while Windows quietly loses what is written to it; BigMove refuses such a drive. If it stops working during a transfer, everything pauses behind one question (**Try again** or **Stop**) instead of failing file by file, and a move never removes an original unless its copy is on a drive that still works.
 - **Move on the same drive is instant.** The folder is renamed; no data is copied.
 - **One bad file doesn't stop the job, and you decide what happens to it.** A file that fails is tried again. If it still fails, BigMove puts it on hold and asks you, in plain words, why (in use by another program, no permission, name too long...). Press **Try again** (for example after closing that program) or **Skip**. All the other files keep copying while you decide. The same goes for an original that can't be removed after a move.
 - **Move to another drive removes an original only after its copy has arrived** and passed the size check. Files that could not be copied stay where they were, untouched.
@@ -68,7 +69,8 @@ BigMove picks the fastest method for the drives involved. These are measurements
 | Copy 4,000 small files, internal SSD | about 2.5× faster, four files at a time |
 | Copy a 3 GB file, internal SSD → USB SSD | 14 s. The Mac's own `cp` took 16.6 s; the USB drive is the limit |
 
-- **Built-in drives:** the system's own copier (`copyfile` on Mac, `CopyFileEx` on Windows) plus four helper threads for small files.
+- **Built-in drives:** the system's own copier (`copyfile` on Mac, `CopyFileEx` on Windows) plus four helper threads for small files (**turbo**) when both drives are SSDs. Measured on an NVMe SSD with 3,000 small files and one 400 MB file: one at a time 3.97 s, four at a time 1.67 s, eight at a time 1.76 s, so four it is.
+- **Spinning hard drives** (including USB ones) get one file at a time: several at once makes the head jump between files. BigMove asks Windows whether a drive has a seek penalty; if the drive does not answer within 3 seconds, it falls back to four.
 - **USB and other external drives:** one file at a time with a plain 8 MB loop. In the measurements the system copier and helper threads were *slower* there.
 - **Windows:** always the system copier, the same one File Explorer uses. Files of 1 GB or more going to a fixed drive skip the system cache, as Microsoft recommends for very large files. This path is tested automatically on Windows for correctness, but its speed has not been measured.
 - After copying, everything is flushed to the drive before a move deletes any original.

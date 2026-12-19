@@ -104,22 +104,13 @@
     <!-- 2. Transfer in progress -->
     <section class="view view-run" aria-labelledby="runTitle">
       <h1 id="runTitle" class="sr-only">Transfer in progress</h1>
-      <div class="flow">
-        <div class="node" id="nodeSrc">
-          <svg class="node-ico"><use href="#i-drive"/></svg>
-          <strong class="node-name">Source</strong>
-          <span class="node-sub">Reading</span>
-        </div>
-        <div class="lane" id="lane" aria-hidden="true">
-          <div class="lane-track"><div class="lane-fill" id="laneFill"></div></div>
-        </div>
-        <div class="node" id="nodeDst">
-          <svg class="node-ico"><use href="#i-drive"/></svg>
-          <strong class="node-name">Destination</strong>
-          <span class="node-sub">Writing</span>
-          <div class="cap mini"><div class="cap-bar"><span class="cap-used"></span><span class="cap-add"></span><span class="cap-todo"></span></div></div>
-        </div>
-      </div>
+      <figure class="figcard" id="figCard">
+        <span class="fc tl" id="fcRoute">Source → Destination</span>
+        <span class="fc tr" id="fcMode"></span>
+        <svg class="fig" id="fig" aria-hidden="true"></svg>
+        <span class="fc bl" id="fcState">Getting ready</span>
+        <span class="fc br" id="fcRate">rate –</span>
+      </figure>
 
       <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gauge">
         <svg viewBox="0 0 200 200" class="ring">
@@ -187,6 +178,7 @@
   </main>
 </div>
 
+<script src="flowfig.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 </body>
