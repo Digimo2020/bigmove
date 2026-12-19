@@ -142,10 +142,10 @@ def friendly(e):
     import errno
     code = getattr(e, "errno", None)
     win = getattr(e, "winerror", None)
+    if win in (32, 33):              # checked first: Windows also labels these "access denied"
+        return "Another program has it open. Close that program and try again."
     if code in (errno.EACCES, errno.EPERM) or win in (5,):
         return "No permission to read or write it (it may be locked or protected)."
-    if win in (32, 33):
-        return "Another program has it open. Close that program and try again."
     if code == errno.ENOSPC or win in (39, 112):
         return "The destination drive is full."
     if code == errno.ENOENT or win in (2, 3):
@@ -326,8 +326,17 @@ def check(src, dst_dir, progress=None, cancel_event=None, listing=None):
 class Job:
     """One copy or move. Run it in a thread; read `snapshot()` for progress."""
 
-    def __init__(self, src, dst_dir, mode="copy", clash="keep", listing=None):
+    def __init__(self, src, dst_dir, mode="copy", clash="keep", listing=None, ask=False):
         self.listing = listing               # file list already counted by the window, if any
+        # ask=True: a file that still fails after its retries is put on hold and the
+        # person is asked (try again / skip) while the other files keep going.
+        # ask=False: it is skipped and reported at the end.
+        self.ask = ask
+        self.questions = []                      # files on hold, waiting for an answer
+        self._qid = 0
+        self._answered = threading.Event()
+        self.held_bytes = 0                      # bytes of files on hold (not in the time estimate)
+        self.copy_started = None                 # when data really started moving
         self.src = os.path.abspath(src)
         self.dst_dir = os.path.abspath(dst_dir)
         self.mode = mode                         # "copy" or "move"
@@ -350,16 +359,41 @@ class Job:
         self.started = self.ended = None
 
     # -- progress for the window ---------------------------------------
+    @staticmethod
+    def _rate(pts):
+        if len(pts) >= 2 and pts[-1][0] > pts[0][0]:
+            return (pts[-1][1] - pts[0][1]) / (pts[-1][0] - pts[0][0])
+        return 0.0
+
+    def estimate(self, now=None):
+        """Seconds left, or None only before any data has moved.
+
+        Uses the speed of the last 10 seconds (steadier than the 3-second speed shown
+        on screen), and falls back to the average since copying began, so a pause on
+        one slow file still gives a number. Files on hold are left out."""
+        now = now or time.time()
+        if self.state == "done":
+            return 0.0
+        remaining = max(0, self.total_bytes - self.done_bytes - self.held_bytes)
+        if remaining == 0 and self.state in ("running", "waiting", "cleaning"):
+            return 0.0
+        pts = [s for s in self.samples if now - s[0] <= 10]
+        rate = self._rate(pts) if len(pts) >= 2 and pts[-1][0] - pts[0][0] >= 1 else 0.0
+        if rate <= 0 and self.copy_started and self.done_bytes > 0:
+            rate = self.done_bytes / max(0.001, now - self.copy_started)
+        return remaining / rate if rate > 0 else None
+
     def snapshot(self):
         with self.lock:
             now = time.time()
-            speed = 0.0
-            pts = [s for s in self.samples if now - s[0] <= 3]
-            if len(pts) >= 2 and pts[-1][0] > pts[0][0]:
-                speed = (pts[-1][1] - pts[0][1]) / (pts[-1][0] - pts[0][0])
+            speed = self._rate([s for s in self.samples if now - s[0] <= 3])
             elapsed = ((self.ended or now) - self.started) if self.started else 0
-            left = (self.total_bytes - self.done_bytes) / speed if speed > 0 else None
+            left = self.estimate(now)
             return {
+                "questions": [{"id": q["id"], "name": q["name"], "reason": q["reason"],
+                               "kind": q["kind"], "answer": q.get("answer")}
+                              for q in self.questions],
+                "held_bytes": self.held_bytes,
                 "state": self.state, "message": self.message, "mode": self.mode,
                 "instant": self.instant,
                 "total_bytes": self.total_bytes, "done_bytes": self.done_bytes,
@@ -374,9 +408,69 @@ class Job:
 
     def cancel(self):
         self.cancel_flag.set()
+        self._answered.set()                     # wake a job that is waiting for answers
+
+    # -- files on hold: ask the person, keep the rest going -----------------
+    def answer(self, qid, choice):
+        """The person's answer for one file on hold: "retry" or "skip"."""
+        if choice not in ("retry", "skip"):
+            return False
+        with self.lock:
+            for q in self.questions:
+                if q["id"] == qid and not q.get("answer"):
+                    q["answer"] = choice
+                    self._answered.set()
+                    return True
+        return False
+
+    def answer_all(self, choice):
+        with self.lock:
+            ids = [q["id"] for q in self.questions if not q.get("answer")]
+        return sum(self.answer(i, choice) for i in ids)
+
+    def _hold(self, name, reason, size, kind, retry, skip):
+        with self.lock:
+            self._qid += 1
+            self.questions.append({"id": self._qid, "name": name, "reason": reason, "size": size,
+                                   "kind": kind, "_retry": retry, "_skip": skip})
+            self.held_bytes += size
+
+    def _handle_answers(self):
+        """Do what the person chose for each answered file (on the job's own thread)."""
+        self._answered.clear()                   # before taking answers, so none is missed
+        with self.lock:
+            ready = [q for q in self.questions if q.get("answer")]
+            self.questions = [q for q in self.questions if not q.get("answer")]
+            for q in ready:
+                self.held_bytes -= q["size"]
+        for q in ready:
+            if self.cancel_flag.is_set():
+                raise Cancelled
+            (q["_retry"] if q["answer"] == "retry" else q["_skip"])()
+
+    def _wait_for_answers(self):
+        """Everything else is finished: wait until every file on hold has an answer."""
+        before = self.state
+        while True:
+            self._handle_answers()
+            with self.lock:
+                waiting = bool(self.questions)
+            if not waiting:
+                break
+            self.state = "waiting"
+            self._answered.wait(0.25)
+            if self.cancel_flag.is_set():
+                raise Cancelled
+        self.state = before
+
+    def _error(self, name, text):
+        with self.lock:
+            self.errors.append({"name": name, "error": text})
 
     def _tick(self, n):
         with self.lock:
+            if self.copy_started is None and n > 0:
+                self.copy_started = time.time()
             self.done_bytes += n
             self.current_done += n
             now = time.time()
@@ -499,9 +593,17 @@ class Job:
                     if attempt < RETRIES:
                         time.sleep(0.5 * (attempt + 1))
                         continue
+                    name, reason = rel or os.path.basename(full), friendly(e)
+                    if self.ask:
+                        # put this one file on hold and ask; the rest carries on meanwhile
+                        def skip_it():
+                            self._error(name, "You chose to skip it. " + reason)
+                            self._finish_file(rel, size, "error")
+                        self._hold(name, reason, size, "copy",
+                                   lambda: one(full, rel, size, d, False, False), skip_it)
+                        return
                     # give up on this one file only; the rest carries on
-                    with self.lock:
-                        self.errors.append({"name": rel or os.path.basename(full), "error": friendly(e)})
+                    self._error(name, reason)
                     self._finish_file(rel, size, "error")
 
         # Small files go to a few helper threads (the waiting is per file, not per byte);
@@ -510,6 +612,8 @@ class Job:
             pending = set()
             try:
                 for full, rel, size, d, skip in work:
+                    if self._answered.is_set():
+                        self._handle_answers()   # an answer came in: act on it between files
                     if workers > 1 and size <= SMALL_FILE and not quick:
                         pending.add(pool.submit(one, full, rel, size, d, skip, True))
                         if len(pending) >= workers * 16:
@@ -526,6 +630,8 @@ class Job:
                     f.cancel()
                 raise
 
+        self._wait_for_answers()                 # files on hold: wait until each one is decided
+
         if hasattr(os, "sync"):
             os.sync()                            # push everything out of memory onto the drive
 
@@ -535,12 +641,8 @@ class Job:
         if self.mode == "move":
             self.state = "cleaning"
             for full, rel in moved_ok:
-                try:
-                    os.remove(lp(full))
-                except OSError as e:
-                    with self.lock:
-                        self.errors.append({"name": rel or os.path.basename(full),
-                                            "error": "Copied, but the original could not be removed: " + friendly(e)})
+                self._remove_original(full, rel)
+            self._wait_for_answers()
             if is_folder:
                 remove_empty_dirs(lp(self.src))
         if self.errors:
@@ -554,14 +656,35 @@ class Job:
             else:
                 self.message = f"{files(done)} copied. {files(n)} could not be copied."
 
+    def _remove_original(self, full, rel):
+        """Move to another drive: delete one original whose copy has arrived."""
+        try:
+            os.remove(lp(full))
+        except OSError as e:
+            name, reason = rel or os.path.basename(full), friendly(e)
+            if self.ask:
+                self._hold(name, "It was copied, but the original could not be removed. " + reason, 0, "remove",
+                           lambda: self._remove_original(full, rel),
+                           lambda: self._error(name, "Copied. You chose to leave the original in place."))
+            else:
+                self._error(name, "Copied, but the original could not be removed: " + reason)
+
     def _copy_one(self, src, dst, size):
         src, dst = lp(src), lp(dst)
         tmp = dst + PART
         try:
             if os.path.lexists(tmp):
                 os.remove(tmp)
-            if not (self.use_native and self._copy_native(src, tmp, size)):
-                self._copy_bytes(src, tmp, size)
+            native_error = self._copy_native(src, tmp, size) if self.use_native else False
+            if native_error is not None:
+                try:
+                    self._copy_bytes(src, tmp, size)
+                except OSError as e:
+                    # Keep the system copier's reason when it is the clearer one: the
+                    # plain loop only says "access denied" for a file another program has open.
+                    if getattr(native_error, "winerror", None) in (32, 33):
+                        raise native_error from e
+                    raise
                 try:
                     shutil.copystat(src, tmp)
                 except OSError:
@@ -580,8 +703,8 @@ class Job:
             raise
 
     def _copy_native(self, src, tmp, size):
-        """The system's own copier. False means it could not do this file, so the
-        plain loop takes over (and nothing counted so far is kept)."""
+        """The system's own copier. Returns None when it copied the file; otherwise the
+        error, and the plain loop takes over (nothing counted so far is kept)."""
         seen = [0]
 
         def on_total(done):
@@ -593,16 +716,16 @@ class Job:
             NATIVE(src, tmp, size, on_total, self.cancel_flag, self.clone_only)
             with self.lock:
                 self.native_files += 1
-            return True
+            return None
         except Cancelled:
             raise
-        except Exception:
+        except Exception as e:
             self._tick(-seen[0])
             if os.path.lexists(tmp):
                 os.remove(tmp)
             if self.clone_only:
                 self.use_native = False          # this drive can't clone: plain loop from now on
-            return False
+            return e
 
     def _copy_bytes(self, src, tmp, size):
         buf = memoryview(bytearray(min(CHUNK, max(size, 65536))))   # one reusable buffer

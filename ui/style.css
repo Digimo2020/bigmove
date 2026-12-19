@@ -260,7 +260,26 @@ body[data-view="run"].active #nodeDst .node-ico .dot { fill: currentColor; anima
 .cur-name { font-family: var(--mono); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; margin-bottom: 10px; }
 .bar { height: 6px; border-radius: 9px; background: var(--surface-2); overflow: hidden; }
 .bar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 9px; transition: width .25s linear; }
-#cancelBtn { margin-top: 6px; }
+.run-actions { display: flex; gap: 10px; margin-top: 6px; }
+.run-actions .btn { flex: 1; }
+.run-actions .btn[hidden] { display: none; }
+
+/* Files on hold: the person decides, the rest keeps going */
+.card.ask { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); animation: viewIn .4s var(--ease) both; }
+.card.ask .card-head { align-items: center; gap: 10px; flex-wrap: wrap; color: var(--warn); }
+.ask-all { display: flex; gap: 6px; }
+.ask-note { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.ask-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow: auto; }
+.ask-list li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.ask-name { font-family: var(--mono); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.ask-why { grid-column: 1; font-size: 13px; color: var(--muted); }
+.ask-btns { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
+.ask-list li.answered { opacity: .55; }
+.mini-btn { min-height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; }
+.mini-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.mini-btn.go { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.mini-btn:disabled { opacity: .5; cursor: default; }
+@media (max-width: 560px) { .ask-list li { grid-template-columns: 1fr; } .ask-btns { grid-column: 1; grid-row: auto; } .run-actions { flex-direction: column; } }
 
 /* ---------- Done view ---------- */
 .view-done { text-align: center; }

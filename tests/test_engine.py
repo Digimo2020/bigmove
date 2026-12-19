@@ -24,7 +24,9 @@ def tree(root):
     return out
 
 
-class EngineTest(unittest.TestCase):
+class Folder(unittest.TestCase):
+    """A small test folder (4 files, 2,800,010 bytes) and an empty destination."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
@@ -51,6 +53,8 @@ class EngineTest(unittest.TestCase):
         job.run()
         return job.snapshot()
 
+
+class EngineTest(Folder):
     def test_copy_folder_is_identical(self):
         s = self.run_job()
         self.assertEqual(s["state"], "done")
@@ -285,6 +289,162 @@ class EngineTest(unittest.TestCase):
             job.run()
         self.assertEqual(job.state, "done", job.message)
         self.assertEqual(job.done_files, 4)
+
+
+class AskTest(Folder):
+    """ask=True: a file that keeps failing is held and the person is asked, while
+    the other files carry on (big.bin is the 2.5 MB file that "keeps failing")."""
+
+    def start_asking(self, mode="copy", broken=("big.bin",)):
+        self.broken = set(broken)
+        real = engine.Job._copy_one
+
+        def flaky(job, src, dst, size):
+            if os.path.basename(src) in self.broken:
+                raise PermissionError(13, "locked", src)
+            return real(job, src, dst, size)
+
+        for p in (mock.patch.object(engine.Job, "_copy_one", flaky),
+                  mock.patch.object(engine, "RETRIES", 1),
+                  mock.patch.object(engine, "same_drive", return_value=False)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.job = engine.Job(self.src, self.dst, mode, "keep", ask=True)
+        self.thread = threading.Thread(target=self.job.run, daemon=True)
+        self.thread.start()
+        return self.wait_for(lambda s: s["questions"] and s["state"] == "waiting")
+
+    def wait_for(self, cond, limit=10):
+        end = time.time() + limit
+        while time.time() < end:
+            s = self.job.snapshot()
+            if cond(s):
+                return s
+            time.sleep(0.01)
+        self.fail("timed out; last state: %r" % (self.job.snapshot(),))
+
+    def finish(self):
+        self.thread.join(10)
+        self.assertFalse(self.thread.is_alive())
+        return self.job.snapshot()
+
+    def test_holds_the_failing_file_and_copies_the_rest(self):
+        s = self.start_asking()
+        self.assertEqual(len(s["questions"]), 1)
+        q = s["questions"][0]
+        self.assertTrue(q["name"].endswith("big.bin"))
+        self.assertIn("permission", q["reason"])
+        self.assertEqual(s["done_files"], 3)                 # the other three already arrived
+        self.assertEqual(s["held_bytes"], 2_500_000)
+        self.assertEqual(s["left"], 0)                      # nothing else to wait for but you
+        self.assertTrue(os.path.isfile(os.path.join(self.dst, "Photos", "a.jpg")))
+
+        self.broken.clear()                                 # the person closed the program...
+        self.assertTrue(self.job.answer(q["id"], "retry"))  # ...and pressed Try again
+        s = self.finish()
+        self.assertEqual(s["state"], "done", s["message"])
+        self.assertEqual(s["questions"], [])
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_skip_reports_it_and_a_move_keeps_that_original(self):
+        s = self.start_asking(mode="move")
+        self.assertTrue(self.job.answer(s["questions"][0]["id"], "skip"))
+        s = self.finish()
+        self.assertEqual(s["state"], "failed")
+        self.assertIn("You chose to skip it", s["errors"][0]["error"])
+        left = [f for _, _, fs in os.walk(self.src) for f in fs]
+        self.assertEqual(left, ["big.bin"])                 # only the skipped original stays
+
+    def test_answer_all(self):
+        s = self.start_asking(broken=("big.bin", "b ü.bin"))
+        self.assertEqual(len(s["questions"]), 2)
+        self.broken.clear()
+        self.assertEqual(self.job.answer_all("retry"), 2)
+        self.assertEqual(self.finish()["state"], "done")
+
+    def test_a_retry_that_fails_again_asks_again(self):
+        s = self.start_asking()
+        first = s["questions"][0]["id"]
+        self.job.answer(first, "retry")                     # still broken
+        s = self.wait_for(lambda s: s["questions"] and s["questions"][0]["id"] != first)
+        self.assertEqual(len(s["questions"]), 1)
+        self.job.answer(s["questions"][0]["id"], "skip")
+        self.assertEqual(self.finish()["state"], "failed")
+
+    def test_cancel_while_waiting(self):
+        self.start_asking()
+        self.job.cancel()
+        self.assertEqual(self.finish()["state"], "cancelled")
+
+    def test_bad_answers_are_refused(self):
+        s = self.start_asking()
+        self.assertFalse(self.job.answer(s["questions"][0]["id"], "delete"))
+        self.assertFalse(self.job.answer(999, "skip"))
+        self.job.cancel()
+        self.finish()
+
+    def test_an_original_that_cannot_be_removed_is_asked_about(self):
+        real_remove = os.remove
+        stuck = {"on": True}
+
+        def remove(p, *a, **k):
+            if stuck["on"] and p.endswith("a.jpg"):
+                raise PermissionError(13, "in use", p)
+            return real_remove(p, *a, **k)
+
+        with mock.patch.object(engine.os, "remove", remove):
+            s = self.start_asking(mode="move", broken=())
+            q = s["questions"][0]
+            self.assertEqual(q["kind"], "remove")
+            self.assertIn("original could not be removed", q["reason"])
+            stuck["on"] = False
+            self.job.answer(q["id"], "retry")
+            s = self.finish()
+        self.assertEqual(s["state"], "done", s["message"])
+        self.assertEqual([f for _, _, fs in os.walk(self.src) for f in fs], [])
+
+
+class FriendlyTest(unittest.TestCase):
+    def test_file_in_use_is_named_as_such(self):
+        class InUse(OSError):                               # how Windows error 32 arrives:
+            winerror = 32                                   # errno 13, "access denied"
+        self.assertIn("Another program has it open", engine.friendly(InUse(13, "cannot access")))
+        self.assertIn("No permission", engine.friendly(PermissionError(13, "denied")))
+
+
+class EstimateTest(unittest.TestCase):
+    """The time left is always a number once any data has moved."""
+
+    def job(self, done, total, samples, started_ago):
+        j = engine.Job(".", ".")
+        now = 1000.0
+        j.state, j.total_bytes, j.done_bytes = "running", total, done
+        j.samples.extend((now - age, b) for age, b in samples)
+        j.copy_started = now - started_ago
+        return j, now
+
+    def test_none_only_before_data_moves(self):
+        j, now = self.job(0, 100, [], 5)
+        j.copy_started = None
+        self.assertIsNone(j.estimate(now))
+
+    def test_uses_the_last_ten_seconds(self):
+        j, now = self.job(600, 1000, [(8, 200), (0, 600)], 60)   # 50 bytes/s lately
+        self.assertAlmostEqual(j.estimate(now), 8.0)
+
+    def test_falls_back_to_the_average_when_stalled(self):
+        j, now = self.job(500, 1000, [(30, 400), (25, 500)], 50)  # nothing for 25 s
+        self.assertAlmostEqual(j.estimate(now), 50.0)            # 10 bytes/s on average
+
+    def test_files_on_hold_are_left_out(self):
+        j, now = self.job(500, 1000, [(10, 0), (0, 500)], 10)
+        j.held_bytes = 300
+        self.assertAlmostEqual(j.estimate(now), 4.0)             # 200 bytes at 50/s
+
+    def test_done_is_zero(self):
+        j, now = self.job(1000, 1000, [], 10)
+        j.state = "done"
+        self.assertEqual(j.estimate(now), 0.0)
 
 
 if __name__ == "__main__":

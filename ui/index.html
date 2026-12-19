@@ -139,6 +139,18 @@
         <div class="tile"><span class="tile-label">Time left</span><b class="tile-value" id="tLeft">–</b><span class="tile-sub" id="tLeftSub">0 s so far</span></div>
       </div>
 
+      <div class="card ask" id="askCard" role="region" aria-labelledby="askTitle" aria-live="polite" hidden>
+        <div class="card-head">
+          <span id="askTitle">These files need your answer</span>
+          <span class="ask-all">
+            <button class="mini-btn" id="retryAll">Try all again</button>
+            <button class="mini-btn" id="skipAll">Skip all</button>
+          </span>
+        </div>
+        <p class="ask-note" id="askNote">BigMove keeps sending the other files while you decide.</p>
+        <ul class="ask-list" id="askList"></ul>
+      </div>
+
       <div class="card chart-card">
         <div class="card-head"><span>Speed over time</span><span class="muted" id="chartPeak">peak –</span></div>
         <canvas id="chart" height="120"></canvas>
@@ -150,7 +162,10 @@
         <div class="bar"><span id="curBar"></span></div>
       </div>
 
-      <button class="btn danger wide" id="cancelBtn">Cancel</button>
+      <div class="run-actions">
+        <button class="btn wide" id="trayBtn" hidden>Hide to tray (keeps going)</button>
+        <button class="btn danger wide" id="cancelBtn">Cancel</button>
+      </div>
     </section>
 
     <!-- 3. Finished -->

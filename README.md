@@ -38,6 +38,8 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 - **Speed graph** over time, with the peak.
 - **Now sending:** the current file and its own progress bar.
 - **Destination drive bar** filling up as data arrives.
+- **Time left is always shown:** a number as soon as any data has moved (from the last 10 seconds, or the average if things pause), plus the clock time it should finish.
+- **Tray icon (Windows):** shows progress; point at it for the percent and time left. Close the window during a transfer, or press **Hide to tray**, and the transfer keeps going there. It pops up a note when a file needs you or the transfer ends.
 - **Activity panel:** every file as it arrives, skipped or failed. You can close it or drag it wider.
 - **Light and dark** theme, or follow the system. It also fits a narrow window:
 
@@ -47,7 +49,7 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 
 - **Checks first.** It counts the files, checks the free space, and refuses to copy a folder into itself.
 - **Move on the same drive is instant.** The folder is renamed; no data is copied.
-- **One bad file doesn't stop the job.** A file that fails is tried again, and if it still fails BigMove skips it, finishes everything else, and lists that file with the reason in plain words (locked, in use, no permission, name too long...).
+- **One bad file doesn't stop the job, and you decide what happens to it.** A file that fails is tried again. If it still fails, BigMove puts it on hold and asks you, in plain words, why (in use by another program, no permission, name too long...). Press **Try again** (for example after closing that program) or **Skip**. All the other files keep copying while you decide. The same goes for an original that can't be removed after a move.
 - **Move to another drive removes an original only after its copy has arrived** and passed the size check. Files that could not be copied stay where they were, untouched.
 - **Long Windows paths work** (deep folders past the old 260-character limit).
 - **Cancel is clean.** A file being copied is written as `name.bigmove-part` and only gets its real name when complete, so a stopped transfer never leaves a broken file.

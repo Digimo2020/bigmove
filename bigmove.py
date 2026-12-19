@@ -7,12 +7,14 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 import webview
 
 import engine
+import tray
 
-VERSION = "1.0.3"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.0.4"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -22,15 +24,22 @@ def resource(*parts):
 
 
 class Api:
-    """Everything the window can ask Python to do."""
+    """Everything the window can ask Python to do.
+
+    Only methods are shared with the window. Everything else starts with "_": the
+    window library looks inside every public attribute, and walking into the native
+    window object froze the app on Windows (pywebview 6)."""
 
     def __init__(self):
-        self.job = None
-        self.window = None
-        self.counter = None                  # the counting that runs after a pick
+        self._job = None
+        self._window = None
+        self._counter = None                 # the counting that runs after a pick
+        self._tray = None
+        self._hidden = False
+        self._quitting = False
 
     def _dialog(self, kind):
-        result = self.window.create_file_dialog(kind)
+        result = self._window.create_file_dialog(kind)
         if not result:
             return None
         path = result[0] if isinstance(result, (list, tuple)) else result
@@ -55,11 +64,11 @@ class Api:
 
     def check_start(self, src, dst):
         """Count in the background so the window stays live; check_status shows progress."""
-        if self.counter:
-            self.counter["cancel"].set()
+        if self._counter:
+            self._counter["cancel"].set()
         c = {"src": src, "dst": dst, "files": 0, "bytes": 0, "info": None,
              "cancel": threading.Event()}
-        self.counter = c
+        self._counter = c
 
         def progress(n, b):
             c["files"], c["bytes"] = n, b
@@ -75,33 +84,45 @@ class Api:
         return True
 
     def check_status(self):
-        c = self.counter
+        c = self._counter
         if not c:
             return None
         info = c["info"]
         return {"done": info is not None, "files": c["files"], "bytes": c["bytes"],
                 "info": self._public(info) if info else None}
 
+    def _busy(self):
+        return bool(self._job) and self._job.state in tray.BUSY
+
     def start(self, src, dst, mode, clash):
-        if self.job and self.job.state in ("checking", "running", "cleaning"):
+        if self._busy():
             return False
-        c = self.counter
+        c = self._counter
         listing = None
         if c and c["src"] == src and c["dst"] == dst and c["info"] and "_listing" in c["info"]:
             listing = c["info"]["_listing"]     # already counted: don't count again
         else:
             if c:
                 c["cancel"].set()
-        self.job = engine.Job(src, dst, mode, clash, listing)
-        threading.Thread(target=self.job.run, daemon=True).start()
+        # ask=True: a file that keeps failing is held and the window asks about it,
+        # while the other files keep going.
+        self._job = engine.Job(src, dst, mode, clash, listing, ask=True)
+        threading.Thread(target=self._job.run, daemon=True).start()
         return True
 
     def status(self):
-        return self.job.snapshot() if self.job else None
+        return self._job.snapshot() if self._job else None
+
+    def answer(self, qid, choice):
+        """A file on hold: "retry" or "skip"."""
+        return self._job.answer(int(qid), choice) if self._job else False
+
+    def answer_all(self, choice):
+        return self._job.answer_all(choice) if self._job else 0
 
     def cancel(self):
-        if self.job:
-            self.job.cancel()
+        if self._job:
+            self._job.cancel()
 
     def drive(self, path):
         return engine.drive_info(path)
@@ -120,11 +141,61 @@ class Api:
     def version(self):
         return VERSION
 
+    # -- tray ----------------------------------------------------------------
+    def tray_available(self):
+        return self._tray is not None
+
+    def hide_to_tray(self):
+        if not self._tray:
+            return False
+        self._hidden = True
+        self._window.hide()
+        self._tray.notify("BigMove keeps working here. Point at the icon to see the time left, "
+                          "click it to open the window.", "BigMove is in the tray")
+        return True
+
+    def _show(self):
+        self._hidden = False
+        self._window.show()
+        try:
+            self._window.restore()
+        except Exception:
+            pass
+
+    def _quit(self):
+        """From the tray menu: stop any transfer cleanly, then close."""
+        self._quitting = True
+        if self._busy():
+            self._job.cancel()
+            end = time.time() + 10
+            while self._busy() and time.time() < end:
+                time.sleep(0.1)
+        self._window.destroy()
+
+    def _on_closing(self):
+        """Closing the window during a transfer hides it in the tray instead."""
+        if self._quitting or not self._busy() or not self._tray:
+            return True
+        self.hide_to_tray()
+        return False
+
+    def _start_tray(self):
+        if not tray.AVAILABLE:
+            return
+        try:
+            t = tray.Tray(status=self.status, hidden=lambda: self._hidden,
+                          on_show=self._show, on_cancel=self.cancel, on_quit=self._quit)
+            t.start()
+            self._tray = t
+        except Exception:
+            self._tray = None                # no tray: the app still works as a window
+
+    # -- drag and drop -----------------------------------------------------------
     def dropped(self, paths):
         """Files or folders were dragged onto the window: tell the page what they are."""
         items = [self._describe(p) for p in paths if p and os.path.exists(p)]
         if items:
-            self.window.evaluate_js("window.bmDropped(%s)" % json.dumps(items))
+            self._window.evaluate_js("window.bmDropped(%s)" % json.dumps(items))
 
     def watch_drops(self):
         """The page itself never sees real paths of dragged files, so Python reads them."""
@@ -134,7 +205,7 @@ class Api:
             files = (event.get("dataTransfer") or {}).get("files") or []
             self.dropped([f.get("pywebviewFullPath") for f in files])
 
-        doc = self.window.dom.document
+        doc = self._window.dom.document
         doc.events.dragover += DOMEventHandler(lambda e: None, True, False, debounce=500)
         doc.events.drop += DOMEventHandler(on_drop, True, False)
 
@@ -146,6 +217,7 @@ def selftest():
     try:
         for name in ("index.html", "style.css", "app.js"):
             assert os.path.isfile(resource("ui", name)), "missing ui/" + name
+        tray.check()
         with tempfile.TemporaryDirectory() as t:
             src, dst = os.path.join(t, "a", "Box"), os.path.join(t, "b")
             os.makedirs(os.path.join(src, "sub"))
@@ -178,11 +250,17 @@ def main():
     if "--selftest" in sys.argv:
         sys.exit(selftest())
     api = Api()
-    api.window = webview.create_window(
+    api._window = webview.create_window(
         "BigMove " + VERSION, resource("ui", "index.html"), js_api=api,
         width=1120, height=800, min_size=(400, 620), background_color="#0d1015")
-    api.window.events.loaded += api.watch_drops
-    webview.start(debug="--debug" in sys.argv)
+    api._window.events.loaded += api.watch_drops
+    api._window.events.closing += api._on_closing
+    api._start_tray()
+    try:
+        webview.start(debug="--debug" in sys.argv)
+    finally:
+        if api._tray:
+            api._tray.stop()
 
 
 if __name__ == "__main__":

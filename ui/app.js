@@ -257,17 +257,27 @@
     $("gauge").setAttribute("aria-valuenow", shown);
     state.targetPct = pct;
     if (reduceMotion || performance.now() - state.lastFrame > 500) paintPct(pct);
+    const asks = s.questions || [];
     $("gaugeSub").textContent = s.state === "checking" ? (s.total_files ? "Counting · " + plural(s.total_files, "file") : "Getting ready")
       : s.state === "cleaning" ? "Removing originals"
+      : s.state === "waiting" ? "Waiting for your answer"
       : `${bytes(s.done_bytes)} of ${bytes(s.total_bytes)}`;
 
     $("tSent").textContent = bytes(s.done_bytes);
     $("tSentSub").textContent = "of " + bytes(s.total_bytes);
     $("tFiles").textContent = s.done_files.toLocaleString();
-    $("tFilesSub").textContent = "of " + s.total_files.toLocaleString() + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "");
+    $("tFilesSub").textContent = "of " + s.total_files.toLocaleString() + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "") + (asks.length ? ` · ${asks.length} waiting for you` : "");
     $("tSpeed").textContent = s.speed > 0 ? bytes(s.speed) : "–";
-    $("tLeft").textContent = s.left != null ? duration(s.left) : "–";
-    $("tLeftSub").textContent = duration(s.elapsed) + " so far";
+    // The time left is always filled in: a number as soon as any data has moved,
+    // otherwise words that say why there is no number yet.
+    const left = timeLeft(s, asks);
+    $("tLeft").textContent = left;
+    const finish = s.left > 0 ? "done about " + new Date(Date.now() + s.left * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " · " : "";
+    $("tLeftSub").textContent = finish + duration(s.elapsed) + " so far";
+    if (["running", "waiting", "cleaning", "checking"].includes(s.state)) {
+      document.title = `${shown}% · ${left} · BigMove`;
+    }
+    renderAsk(s, asks);
 
     $("curName").textContent = "\u200E" + (s.current || "–");
     $("curSize").textContent = s.current_size ? `${bytes(s.current_done)} of ${bytes(s.current_size)}` : "";
@@ -289,6 +299,47 @@
     state.rate = s.speed;
     renderLog(s);
   }
+
+  function timeLeft(s, asks) {
+    if (s.state === "checking") return "Counting…";
+    if (s.state === "waiting" || (s.left === 0 && asks.length)) return "Waiting for you";
+    if (s.state === "cleaning") return s.left ? duration(s.left) : "Almost done";
+    if (s.left == null) return "Estimating…";
+    return s.left < 1 ? "Almost done" : duration(s.left);
+  }
+
+  // Files on hold: ask about each one; the rest of the transfer keeps going
+  function renderAsk(s, asks) {
+    $("askCard").hidden = !asks.length;
+    if (!asks.length) { state.askKey = ""; return; }
+    $("askTitle").textContent = asks.length === 1 ? "1 file needs your answer" : `${asks.length} files need your answer`;
+    $("askNote").textContent = s.state === "waiting"
+      ? "Everything else is finished. BigMove is waiting for your answer."
+      : "BigMove keeps sending the other files while you decide.";
+    $("retryAll").hidden = $("skipAll").hidden = asks.length < 2;
+    const key = asks.map((q) => q.id + (q.answer || "")).join(",");
+    if (key === state.askKey) return;
+    state.askKey = key;
+    $("askList").innerHTML = asks.map((q) =>
+      `<li data-id="${q.id}" class="${q.answer ? "answered" : ""}">` +
+      `<span class="ask-name" title="${esc(q.name)}">&lrm;${esc(q.name)}</span>` +
+      `<span class="ask-btns">` + (q.answer
+        ? `<span class="muted">${q.answer === "retry" ? "Trying again…" : "Skipping…"}</span>`
+        : `<button class="mini-btn go" data-do="retry">Try again</button><button class="mini-btn" data-do="skip">${q.kind === "remove" ? "Leave it" : "Skip"}</button>`) +
+      `</span><span class="ask-why">${esc(q.reason)}</span></li>`).join("");
+  }
+  $("askList").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-do]");
+    if (!b) return;
+    const li = b.closest("li");
+    li.classList.add("answered");
+    li.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+    await api.answer(+li.dataset.id, b.dataset.do);
+    poll();
+  });
+  $("retryAll").onclick = () => Promise.resolve(api.answer_all("retry")).then(poll);
+  $("skipAll").onclick = () => Promise.resolve(api.answer_all("skip")).then(poll);
+  $("trayBtn").onclick = () => api.hide_to_tray();
 
   // Activity panel
   function renderLog(s) {
@@ -394,6 +445,8 @@
       title = "Finished with problems"; text = s.message + " The Activity panel lists each file.";
       setPanel(true);
     }
+    document.title = "BigMove";
+    $("askCard").hidden = true;
     $("doneTitle").textContent = title;
     $("doneText").textContent = text;
     $("dSent").textContent = bytes(s.done_bytes);
@@ -417,7 +470,11 @@
   };
 
   // ---------- connect to Python (or a demo when opened in a browser) ----------
-  function ready(a) { api = a; Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; }); }
+  function ready(a) {
+    api = a;
+    Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; });
+    if (a.tray_available) Promise.resolve(a.tray_available()).then((v) => { $("trayBtn").hidden = !v; });
+  }
   if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);
   else window.addEventListener("pywebviewready", () => ready(window.pywebview.api));
   if (location.search.includes("demo") && window.BigMoveDemo) ready(window.__demoApi = window.BigMoveDemo());
