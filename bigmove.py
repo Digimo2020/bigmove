@@ -12,7 +12,7 @@ import webview
 
 import engine
 
-VERSION = "1.0.3"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.0.4"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
