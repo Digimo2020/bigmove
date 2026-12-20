@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="5.5 41 300 300" role="img" aria-label="DIGIMO Toolbox symbol">
+  <g aria-label="four-piece geometric symbol">
+    <rect x="12" y="78" width="120" height="118" rx="20" fill="#111214"/>
+    <rect x="154" y="78" width="120" height="118" rx="20" fill="#00C6A5" transform="rotate(45 214 137)"/>
+    <circle cx="72" cy="270" r="60" fill="#111214"/>
+    <rect x="154" y="210" width="120" height="120" rx="20" fill="#111214"/>
+  </g>
+</svg>

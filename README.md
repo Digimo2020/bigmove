@@ -1,23 +1,25 @@
-# BigMove
+<img src="brand/digimo-toolbox-logo.svg" alt="Digimo Toolbox" height="72">
 
-[![Test and build](https://github.com/Digimo2020/bigmove/actions/workflows/build.yml/badge.svg)](https://github.com/Digimo2020/bigmove/actions/workflows/build.yml)
+# Digimo Toolbox
+
+[![Test and build](https://github.com/Digimo2020/digimo-toolbox/actions/workflows/build.yml/badge.svg)](https://github.com/Digimo2020/digimo-toolbox/actions/workflows/build.yml)
 
 **Copy or move big files and folders on Windows and Mac, and watch it happen.**
 
-### ⬇ [Download for Windows (BigMove-1.0.3.exe)](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-1.0.3.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (BigMove-Mac-1.0.3.zip)](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-Mac-1.0.3.zip)
+### ⬇ [Download for Windows (BigMove-1.0.3.exe)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.0.3/BigMove-1.0.3.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (BigMove-Mac-1.0.3.zip)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.0.3/BigMove-Mac-1.0.3.zip)
 
 Drag a file or folder into the window (or pick it), choose where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
 
-![BigMove copying a folder to another drive](docs/transfer-dark.png)
+![Digimo Toolbox copying a folder to another drive](docs/transfer-dark.png)
 
 ## Download
 
-These links give the newest version; the version number is in the file name, so you can always tell which one you have (it also shows at the top of the app window). Older versions are on the [Releases page](https://github.com/Digimo2020/bigmove/releases).
+These links give the newest version; the version number is in the file name, so you can always tell which one you have (it also shows at the top of the app window). Older versions are on the [Releases page](https://github.com/Digimo2020/digimo-toolbox/releases).
 
 | System | File | How to start |
 |---|---|---|
-| Windows 10 / 11 | [`BigMove-1.0.3.exe`](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-1.0.3.exe) | Double-click it. Nothing to install. |
-| Mac (Apple Silicon: M1 or newer) | [`BigMove-Mac-1.0.3.zip`](https://github.com/Digimo2020/bigmove/releases/download/v1.0.3/BigMove-Mac-1.0.3.zip) | Unzip, then drag `BigMove.app` into Applications. |
+| Windows 10 / 11 | [`BigMove-1.0.3.exe`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.0.3/BigMove-1.0.3.exe) | Double-click it. Nothing to install. |
+| Mac (Apple Silicon: M1 or newer) | [`BigMove-Mac-1.0.3.zip`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.0.3/BigMove-Mac-1.0.3.zip) | Unzip, then drag `BigMove.app` into Applications. |
 
 The apps are not signed with a paid developer certificate, so the first start shows a warning:
 
@@ -41,13 +43,13 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 - **Activity panel:** every file as it arrives, skipped or failed. You can close it or drag it wider.
 - **Light and dark** theme, or follow the system. It also fits a narrow window:
 
-<img src="docs/phone.png" alt="BigMove in a narrow window" width="280">
+<img src="docs/phone.png" alt="Digimo Toolbox in a narrow window" width="280">
 
 ## Your files stay safe
 
 - **Checks first.** It counts the files, checks the free space, and refuses to copy a folder into itself.
 - **Move on the same drive is instant.** The folder is renamed; no data is copied.
-- **One bad file doesn't stop the job.** A file that fails is tried again, and if it still fails BigMove skips it, finishes everything else, and lists that file with the reason in plain words (locked, in use, no permission, name too long...).
+- **One bad file doesn't stop the job.** A file that fails is tried again, and if it still fails Digimo Toolbox skips it, finishes everything else, and lists that file with the reason in plain words (locked, in use, no permission, name too long...).
 - **Move to another drive removes an original only after its copy has arrived** and passed the size check. Files that could not be copied stay where they were, untouched.
 - **Long Windows paths work** (deep folders past the old 260-character limit).
 - **Cancel is clean.** A file being copied is written as `name.bigmove-part` and only gets its real name when complete, so a stopped transfer never leaves a broken file.
@@ -56,7 +58,7 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 
 ## How it gets its speed
 
-BigMove picks the fastest method for the drives involved. These are measurements on one Mac (M-series, internal SSD and a SanDisk USB SSD), not promises for every computer:
+Digimo Toolbox picks the fastest method for the drives involved. These are measurements on one Mac (M-series, internal SSD and a SanDisk USB SSD), not promises for every computer:
 
 | Job | Time |
 |---|---|
@@ -73,10 +75,10 @@ BigMove picks the fastest method for the drives involved. These are measurements
 
 ## How it is tested
 
-Every change is tested automatically on **Windows and Mac** by GitHub ([see the runs](https://github.com/Digimo2020/bigmove/actions)):
+Every change is tested automatically on **Windows and Mac** by GitHub ([see the runs](https://github.com/Digimo2020/digimo-toolbox/actions)):
 
 1. 20 tests of the copy and move engine: identical copies with the system copier and with the plain loop, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel (also in the middle of a big file), full drive, bad destinations.
-2. `BigMove.exe` and `BigMove.app` are built.
+2. `Digimo Toolbox.exe` and `Digimo Toolbox.app` are built.
 3. Each built app is started with `--selftest`, which makes it copy and move real files and compare them.
 
 What the automatic tests cannot do is click through the window. That was checked by hand on a Mac.
@@ -85,8 +87,8 @@ What the automatic tests cannot do is click through the window. That was checked
 
 You need [Python 3.9 or newer](https://www.python.org/downloads/). On Windows tick **Add python.exe to PATH** in the installer.
 
-- **Windows:** double-click `Start BigMove (Windows).bat`
-- **Mac:** double-click `Start BigMove (Mac).command`
+- **Windows:** double-click `Start Digimo Toolbox (Windows).bat`
+- **Mac:** double-click `Start Digimo Toolbox (Mac).command`
 
 The first start installs what is needed into a `.venv` folder next to the app.
 
@@ -102,8 +104,8 @@ python bigmove.py
 
 ## Build the apps yourself
 
-- **Windows:** double-click `Build BigMove.exe (Windows).bat` → `dist\BigMove.exe`
-- **Mac:** run `./build-mac-app.sh` → `dist/BigMove.app`
+- **Windows:** double-click `Build Digimo Toolbox.exe (Windows).bat` → `dist\Digimo Toolbox.exe`
+- **Mac:** run `./build-mac-app.sh` → `dist/Digimo Toolbox.app`
 
 The version number lives in one place, `VERSION` in `bigmove.py`, and is shown at the top of the window. Versions start at v1.0.1 and go up by one each release; after 10 the next number rolls over (v1.0.10 → v1.1.0).
 
