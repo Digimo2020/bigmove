@@ -9,6 +9,7 @@
                   lastRecentKey: "", lastDone: 0, packetClock: 0, lastFrame: 0 };
   let api = null;
   let fig = null;                                   // the transfer figure (flowfig.js)
+  let land = null;                                  // the landing strip (landing.js)
 
   // ---------- formatting ----------
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -30,19 +31,17 @@
   }
   const plural = (n, w) => n.toLocaleString() + " " + w + (n === 1 ? "" : "s");
 
-  // ---------- theme (auto / light / dark) ----------
-  const themes = ["auto", "light", "dark"];
-  const themeIcons = { auto: "#i-auto", light: "#i-sun", dark: "#i-moon" };
-  const themeNames = { auto: "follow system", light: "light", dark: "dark" };
+  // ---------- theme: Auto (follows the computer) / Light / Dark ----------
+  // Nothing saved yet = Dark. Auto with no answer from the computer = Dark too (see style.css).
   function setTheme(t) {
+    if (!["auto", "light", "dark"].includes(t)) t = "dark";
     root.dataset.theme = t;
-    $("themeBtn").querySelector("use").setAttribute("href", themeIcons[t]);
-    $("themeBtn").setAttribute("aria-label", "Theme: " + themeNames[t]);
+    document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)));
     localStorage.setItem("bm-theme", t);
     drawChart();
   }
-  $("themeBtn").onclick = () => setTheme(themes[(themes.indexOf(root.dataset.theme) + 1) % 3]);
-  setTheme(localStorage.getItem("bm-theme") || "auto");
+  document.querySelectorAll("[data-theme-set]").forEach((b) => { b.onclick = () => setTheme(b.dataset.themeSet); });
+  setTheme(localStorage.getItem("bm-theme") || "dark");
 
   // ---------- side panel: close + resize ----------
   function setPanel(open) {
@@ -158,11 +157,23 @@
     const run = ++checkRun;
     if (!state.src || !state.dst) { updateSummary(); return; }
     updateSummary();
-    const counting = (n, b) => {
+    const counting = (n, b, secs) => {
       const early = state.pre && !state.pre.error;
-      $("summary").innerHTML = `<div class="sum-card counting"><span class="pill wait">Counting files…</span>`
-        + (n ? `<span><b>${plural(n, "file")}</b></span><span><b>${bytes(b)}</b> so far</span>` : "")
-        + (early ? `<span class="muted">You can start now: BigMove keeps counting while it copies.</span>` : "") + `</div>`;
+      let card = $("summary").querySelector(".sum-card.counting");
+      if (!card) {
+        $("summary").innerHTML = `<div class="sum-card counting"><div class="count-row">`
+          + `<span class="pill wait">Counting files…</span>`
+          + `<span class="num"><b data-roll="files">0</b> files</span>`
+          + `<span class="num"><b data-roll="bytes">0 B</b> so far</span>`
+          + `<span class="rate" id="countRate"></span></div>`
+          + `<div class="scanbar" aria-hidden="true"><i></i></div>`
+          + `<div class="hint" id="countHint"></div></div>`;
+        card = $("summary").querySelector(".sum-card.counting");
+      }
+      roll(card.querySelector('[data-roll="files"]'), n, (v) => Math.round(v).toLocaleString());
+      roll(card.querySelector('[data-roll="bytes"]'), b, bytes);
+      $("countRate").textContent = secs > 1 && n ? Math.round(n / secs).toLocaleString() + " files/s" : "";
+      $("countHint").textContent = early ? "You can start now. BigMove keeps counting while it copies." : "";
       updateSummary();
     };
     if (api.precheck) {                            // the quick checks first, so Start works at once
@@ -171,7 +182,7 @@
       state.pre = pre;
       if (pre.error) { state.info = pre; updateSummary(); return; }
     }
-    counting(0, 0);
+    counting(0, 0, 0);
     if (!api.check_start) {                        // browser demo
       state.info = await api.check(state.src.path, state.dst.path);
       if (run === checkRun) updateSummary();
@@ -182,9 +193,26 @@
       const s = await api.check_status();
       if (run !== checkRun) return;
       if (s && s.done) { state.info = s.info; updateSummary(); return; }
-      if (s) counting(s.files, s.bytes);
+      if (s) counting(s.files, s.bytes, s.seconds);
       await new Promise((r) => setTimeout(r, 200));
     }
+  }
+
+  // Numbers glide to their new value instead of jumping (the counting box)
+  function roll(el, target, fmt) {
+    if (!el) return;
+    el._to = target;
+    if (reduceMotion) { el.textContent = fmt(target); el._v = target; return; }
+    if (el._busy) return;
+    el._busy = true;
+    el._v = el._v || 0;
+    const step = () => {
+      const d = el._to - el._v;
+      el._v = Math.abs(d) < 1 ? el._to : el._v + d * 0.22;
+      el.textContent = fmt(el._v);
+      if (el._v !== el._to && el.isConnected) requestAnimationFrame(step); else el._busy = false;
+    };
+    requestAnimationFrame(step);
   }
 
   function updateSummary() {
@@ -236,6 +264,12 @@
     $("fcMode").textContent = ""; $("fcRate").textContent = "rate –";
     if (!fig && window.FlowFig) fig = window.FlowFig($("fig"));
     fig && fig.set({ active: true, mbps: 0, pct: 0, lanes: 1, held: 0 });
+    state.landed = 0;
+    $("landL").textContent = "Files landing on " + (state.dst.name || "the destination");
+    $("landR").textContent = "";
+    body.dataset.view = "run";                    // show the strip first, so it can measure itself
+    if (!land && window.Landing) land = window.Landing($("land"), $("landTip"));
+    if (land) { land.refresh(); land.set({ pct: 0, totalBytes: 0, active: true }); }
     paintPct(0);
     body.dataset.view = "run";
     body.classList.add("active");
@@ -277,7 +311,7 @@
     $("tSent").textContent = bytes(s.done_bytes);
     $("tSentSub").textContent = "of " + atLeast + bytes(s.total_bytes);
     $("tFiles").textContent = s.done_files.toLocaleString();
-    $("tFilesSub").textContent = "of " + atLeast + s.total_files.toLocaleString() + (s.counting ? " · still counting" : "") + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "") + (asks.length ? ` · ${asks.length} waiting for you` : "");
+    $("tFilesSub").textContent = "of " + atLeast + s.total_files.toLocaleString() + (s.counting ? " · counting" : "") + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "") + (asks.length ? ` · ${asks.length} on hold` : "");
     $("tSpeed").textContent = s.speed > 0 ? bytes(s.speed) : "–";
     $("tSpeedSub").textContent = s.speed_note ? s.speed_note.replace(/ \(.*\)$/, "") : "per second";
 
@@ -289,6 +323,13 @@
     $("fcState").textContent = asks.length ? plural(asks.length, "file") + " on hold"
       : { checking: "counting", running: s.counting ? (s.mode === "move" ? "moving" : "copying") + " · counting" : (s.mode === "move" ? "moving" : "copying"),
           waiting: "waiting for you", cleaning: "removing originals", done: "done", failed: "stopped", cancelled: "stopped" }[s.state] || s.state;
+    if (land) {
+      const fresh = s.done_files - (state.landed || 0);
+      state.landed = s.done_files;
+      if (fresh > 0) land.land(fresh);
+      land.set({ pct, totalBytes: s.total_bytes, active: ["running", "checking"].includes(s.state) });
+      $("landR").textContent = plural(s.done_files, "file") + " in" + (s.counting ? " · still counting" : "");
+    }
     if (fig) fig.set({ active: ["running", "checking"].includes(s.state) && !(s.state === "running" && asks.length && s.speed <= 0),
       mbps: s.speed / 1048576, pct, lanes: turbo ? 3 : s.workers > 1 ? 2 : 1, held: asks.length });
     // The time left is always filled in: a number as soon as any data has moved,
@@ -362,6 +403,23 @@
   $("skipAll").onclick = () => Promise.resolve(api.answer_all("skip")).then(poll);
   $("trayBtn").onclick = () => api.hide_to_tray();
 
+  // The figure leans a little towards the pointer
+  $("stageFig").addEventListener("pointermove", (e) => {
+    if (reduceMotion) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 2 - 1).toFixed(2));
+    e.currentTarget.style.setProperty("--my", ((e.clientY - r.top) / r.height * 2 - 1).toFixed(2));
+  });
+  $("stageFig").addEventListener("pointerleave", (e) => { e.currentTarget.style.setProperty("--mx", 0); e.currentTarget.style.setProperty("--my", 0); });
+
+  // About
+  const aboutOpen = (on) => { $("about").hidden = !on; if (on) $("aboutClose").focus(); else $("aboutBtn").focus(); };
+  $("aboutBtn").onclick = () => aboutOpen(true);
+  $("aboutClose").onclick = () => aboutOpen(false);
+  $("about").addEventListener("click", (e) => { if (e.target === $("about")) aboutOpen(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("about").hidden) aboutOpen(false); });
+  document.querySelectorAll("[data-link]").forEach((b) => { b.onclick = () => api.open_link && api.open_link(b.dataset.link); });
+
   // Activity panel
   function renderLog(s) {
     const key = s.done_files + ":" + s.error_count;
@@ -394,6 +452,7 @@
     const cur = state.shownPct || 0, tgt = state.targetPct || 0;
     if (Math.abs(tgt - cur) > 0.01) paintPct(cur + (tgt - cur) * Math.min(1, dt / 180));
     if (fig) fig.tick(dt);
+    if (land) land.tick(dt);
     requestAnimationFrame(frame);
   }
 
@@ -474,7 +533,7 @@
   // ---------- connect to Python (or a demo when opened in a browser) ----------
   function ready(a) {
     api = a;
-    Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; });
+    Promise.resolve(a.version()).then((v) => { const t = /^[0-9]/.test(v) ? "v" + v : v; $("ver").textContent = t; $("aboutVer").textContent = t; });
     if (a.tray_available) Promise.resolve(a.tray_available()).then((v) => { $("trayBtn").hidden = !v; });
   }
   if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);

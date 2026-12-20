@@ -283,13 +283,177 @@ def walk(src, cancel_event=None):
         yield ("tick",)
 
 
+SCAN_THREADS = 4   # folders listed at the same time. Measured on an NVMe drive, cold:
+                   # one at a time took 2.4x as long as when cached; 8 at once only ~1.1x.
+                   # When cached, more threads only add overhead, so 4 is the middle.
+
+
+def fast_walk(src, cancel_event=None, threads=SCAN_THREADS):
+    """Like walk(), but lists several folders at the same time.
+
+    Most of counting is waiting for the drive to answer "what is in this folder?".
+    Asking about several folders at once keeps an SSD busy, and the system lists
+    folders with the Python lock released, so threads really overlap. A folder's
+    ("dir", rel) still comes before anything inside it."""
+    if threads <= 1 or os.path.isfile(src):
+        yield from walk(src, cancel_event)
+        return
+    out = queue.Queue()
+    work = queue.Queue()
+    stop = threading.Event()
+    lock = threading.Lock()
+    pending = [1]
+    DONE = object()
+
+    def lister():
+        while not stop.is_set():
+            job = work.get()
+            if job is None:
+                return
+            folder, rel_folder = job
+            batch, subs = [], []
+            try:
+                with os.scandir(folder) as it:
+                    for entry in it:
+                        rel = os.path.join(rel_folder, entry.name) if rel_folder else entry.name
+                        try:
+                            if entry.is_dir():
+                                batch.append(("dir", rel))
+                                if not entry.is_symlink():
+                                    subs.append((entry.path, rel))
+                                continue
+                            size = entry.stat().st_size
+                        except OSError:
+                            size = 0
+                        batch.append(("file", entry.path, rel, size))
+            except OSError:
+                pass                             # unreadable folder: skipped, like walk()
+            out.put(batch)                       # this folder first, then its sub-folders
+            with lock:
+                pending[0] += len(subs) - 1
+                finished = pending[0] == 0
+            for s in subs:
+                work.put(s)
+            if finished:
+                out.put(DONE)
+
+    work.put((lp(src), ""))
+    pool = [threading.Thread(target=lister, daemon=True) for _ in range(threads)]
+    for t in pool:
+        t.start()
+    try:
+        while True:
+            try:
+                batch = out.get(timeout=0.25)
+            except queue.Empty:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise Cancelled
+                continue
+            if batch is DONE:
+                return
+            yield from batch
+            if cancel_event is not None and cancel_event.is_set():
+                raise Cancelled
+            yield ("tick",)
+    finally:
+        stop.set()
+        for _ in pool:
+            work.put(None)
+
+
+class Scanner:
+    """Counts a folder in the background and keeps what it found.
+
+    The window starts one as soon as both sides are chosen. When Start is pressed
+    the copy follows the same Scanner, so nothing is counted twice: files found so
+    far are sent at once, and new ones as they are found."""
+
+    def __init__(self, src, threads=None):
+        self.src = os.path.abspath(src)
+        self.items = []                          # ("dir", rel) and ("file", full, rel, size)
+        self.files = self.bytes = 0
+        self.done = False
+        self.error = None
+        self.cancel = threading.Event()
+        self._cond = threading.Condition()
+        self._threads = threads
+        self.started = time.time()
+        self.took = None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        threads = self._threads
+        if threads is None:                      # spinning disks and USB sticks: fewer at once
+            threads = 2 if drive_kind(self.src) in ("hdd", "removable") else SCAN_THREADS
+        batch = []
+        try:
+            for item in fast_walk(self.src, self.cancel, threads):
+                if item[0] == "tick":
+                    if batch:
+                        self._add(batch)
+                        batch = []
+                    continue
+                batch.append(item)
+                if len(batch) >= 2000:
+                    self._add(batch)
+                    batch = []
+            self._add(batch)
+        except BaseException as e:               # cancelled, or an unreadable source
+            self.error = e
+        finally:
+            with self._cond:
+                self.done = True
+                self.took = time.time() - self.started
+                self._cond.notify_all()
+
+    def _add(self, batch):
+        if not batch:
+            return
+        n = b = 0
+        for it in batch:
+            if it[0] == "file":
+                n += 1
+                b += it[3]
+        with self._cond:
+            self.items.extend(batch)
+            self.files += n
+            self.bytes += b
+            self._cond.notify_all()
+
+    def follow(self, cancel_event=None):
+        """Every item, in order: what was found so far at once, then new ones as they come."""
+        i = 0
+        while True:
+            with self._cond:
+                while i >= len(self.items) and not self.done:
+                    self._cond.wait(0.25)
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise Cancelled
+                chunk = self.items[i:]
+                finished = self.done
+            i += len(chunk)
+            yield from chunk
+            if finished and i >= len(self.items):
+                if self.error is not None and not isinstance(self.error, Cancelled):
+                    raise self.error
+                if isinstance(self.error, Cancelled):
+                    raise Cancelled
+                return
+
+    def listing(self):
+        """(files, dirs) like scan(), once done."""
+        files = [it[1:] for it in self.items if it[0] == "file"]
+        dirs = [it[1] for it in self.items if it[0] == "dir"]
+        return files, dirs
+
+
 def scan(src, progress=None, cancel_event=None):
     """[(full_path, relative_path, size)], [relative dirs].
     progress(files, bytes) is called a few times a second while counting."""
     files, dirs = [], []
     total = 0
     last = time.monotonic()
-    for item in walk(src):
+    for item in fast_walk(src, cancel_event):
         if item[0] == "file":
             files.append(item[1:])
             total += item[3]
@@ -475,8 +639,10 @@ def check(src, dst_dir, progress=None, cancel_event=None, listing=None):
 class Job:
     """One copy or move. Run it in a thread; read `snapshot()` for progress."""
 
-    def __init__(self, src, dst_dir, mode="copy", clash="keep", listing=None, ask=False):
+    def __init__(self, src, dst_dir, mode="copy", clash="keep", listing=None, ask=False,
+                 scanner=None):
         self.listing = listing               # file list already counted by the window, if any
+        self.scanner = scanner               # or the window's count, still running or finished
         # ask=True: a file that still fails after its retries is put on hold and the
         # person is asked (try again / skip) while the other files keep going.
         # ask=False: it is skipped and reported at the end.
@@ -539,7 +705,16 @@ class Job:
             rate = self.done_bytes / max(0.001, now - self.copy_started)
         return remaining / rate if rate > 0 else None
 
+    def _sync_totals(self):
+        """While counting, the totals are what the count has found so far."""
+        sc = self.scanner
+        if sc is not None and self.listing is None:
+            with self.lock:
+                self.total_files, self.total_bytes = sc.files, sc.bytes
+
     def snapshot(self):
+        if self.counting:
+            self._sync_totals()
         with self.lock:
             now = time.time()
             speed = self._rate([s for s in self.samples if now - s[0] <= 3])
@@ -725,6 +900,9 @@ class Job:
         def dest_of(rel):
             return os.path.join(target, rel) if is_folder else target
 
+        sc = self.scanner
+        if self.listing is None and sc is not None and sc.done and sc.error is None:
+            self.listing = sc.listing()          # the window finished counting: use its list
         if self.listing is not None:             # the window already counted: use its list
             files, _dirs = self.listing
             with self.lock:
@@ -824,17 +1002,19 @@ class Job:
         def finder():
             """Counts in the background and hands each file over at once, so copying
             starts straight away instead of after the whole folder was counted."""
+            # Follow the window's count if it is still running (nothing is counted
+            # twice), else start one. Totals come from the count, not from the queue.
+            sc = self.scanner if self.scanner is not None and self.scanner.src == self.src else None
+            if sc is None:
+                sc = self.scanner = Scanner(self.src)
             try:
-                for item in walk(self.src, self.cancel_flag):
-                    if item[0] == "file":
-                        with self.lock:
-                            self.total_files += 1
-                            self.total_bytes += item[3]
+                for item in sc.follow(self.cancel_flag):
                     if item[0] != "tick":
                         found.put(item)
             except BaseException as e:           # cancelled, or an unreadable source
                 found.put(("error", e))
             finally:
+                self._sync_totals()
                 self.counting = False
                 found.put(END)
 

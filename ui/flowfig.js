@@ -14,16 +14,17 @@
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
   const TH = 20 * Math.PI / 180, CO = Math.cos(TH), SI = Math.sin(TH);
-  const S = 1.2, CX = 200, CY = 78;
+  const S = 1.35, CX = 200, CY = 84;
   const P = (x, y, z) => [CX + (x * CO - y * SI) * S, CY + (x * SI + y * CO) * S * 0.5 - z * S * 0.9];
   const depth = (x, y) => x * SI + y * CO;          // larger is nearer the viewer
 
   // Drives, belt and crates, in world units
-  const DRV = { hx: 24, hy: 26, h: 24, r: 6, at: 104 };
+  const DRV = { hx: 28, hy: 30, h: 30, r: 7, at: 88 };
+const PLINTH = { hx: 128, hy: 42 };
   const BELT = { x0: -DRV.at, x1: DRV.at, z0: 4, z1: 7 };
-  const CRATE = { s: 9, h: 8, r: 2.2 };
+  const CRATE = { s: 11, h: 9, r: 2.6 };
   const IN = DRV.at - DRV.hx;                       // where the belt meets each drive
-  const GAP = 32;                                   // spacing between crates on a lane
+  const GAP = 30;                                   // spacing between crates on a lane
 
   function rrect(x0, y0, x1, y1, r, steps) {
     steps = steps || 4;
@@ -75,14 +76,14 @@
     const gBase = layer("base"), gRoll = layer("rollers"), gBack = layer("crates"), gSrc = layer("drive src"),
       gMid = layer("crates"), gDst = layer("drive dst"), gHeld = layer("held");
 
-    const laneYs = () => st.lanes >= 3 ? [-12, 0, 12] : st.lanes === 2 ? [-7, 7] : [0];
-    const beltHy = () => st.lanes >= 3 ? 19 : st.lanes === 2 ? 14 : 9;
+    const laneYs = () => st.lanes >= 3 ? [-14, 0, 14] : st.lanes === 2 ? [-8, 8] : [0];
+    const beltHy = () => st.lanes >= 3 ? 22 : st.lanes === 2 ? 16 : 10;
 
     function rest() {                               // the still frame: composed, not empty
       const ys = laneYs();
       crates = [];
-      [-46, -9, 33].forEach((x, i) => crates.push({ x: x + (i % 2) * 4, y: ys[i % ys.length] }));
-      if (ys.length > 1) crates.push({ x: 8, y: ys[ys.length - 1] }, { x: -30, y: ys[0] });
+      [-36, -4, 28].forEach((x, i) => crates.push({ x: x + (i % 2) * 4, y: ys[i % ys.length] }));
+      if (ys.length > 1) crates.push({ x: 4, y: ys[ys.length - 1] }, { x: -22, y: ys[0] });
     }
 
     function buildStatic() {
@@ -90,7 +91,7 @@
       if (built === key) return;
       built = key;
       const hy = beltHy();
-      gBase.innerHTML = solid(0, 0, 146, 36, 0, 4, 12, 3)
+      gBase.innerHTML = solid(0, 0, PLINTH.hx, PLINTH.hy, 0, 4, 12, 3)
         + solid(0, 0, DRV.at, hy, BELT.z0, BELT.z1, 3, 1.4);
       gSrc.innerHTML = solid(-DRV.at, 0, DRV.hx, DRV.hy, 4, 4 + DRV.h, DRV.r, 2.4)
         + `<path class="slot" d="${path([P(-IN + 0.2, -hy + 2, 7.5), P(-IN + 0.2, hy - 2, 7.5)], false)}"/>`;
@@ -103,7 +104,7 @@
     // Crop the frame to the drawing (plinth and drives), so it fills the card
     function fit() {
       const pts = [];
-      for (const [x, y] of rrect(-146, -36, 146, 36, 12)) pts.push(P(x, y, 0), P(x, y, 4));
+      for (const [x, y] of rrect(-PLINTH.hx, -PLINTH.hy, PLINTH.hx, PLINTH.hy, 12)) pts.push(P(x, y, 0), P(x, y, 4));
       for (const s of [-1, 1]) for (const [x, y] of rrect(s * DRV.at - DRV.hx, -DRV.hy, s * DRV.at + DRV.hx, DRV.hy, DRV.r))
         pts.push(P(x, y, 4 + DRV.h));
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = 4;
@@ -116,8 +117,8 @@
       let h = "";
       for (let i = 0; i < 10; i++) {
         const col = i % 5, row = Math.floor(i / 5);
-        const [x, y] = P(DRV.at - 12 + col * 6, -5 + row * 10, 4 + DRV.h);
-        h += `<ellipse class="dot${i < lit ? " on" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="1.9" ry="1.1"/>`;
+        const [x, y] = P(DRV.at - 13 + col * 6.5, -6 + row * 12, 4 + DRV.h);
+        h += `<ellipse class="dot${i < lit ? " on" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="2.2" ry="1.25"/>`;
       }
       g.innerHTML = h;
     }
@@ -140,7 +141,7 @@
       // files on hold: set down on the plinth, in front of the source
       let held = "";
       for (let i = 0; i < Math.min(3, st.held); i++)
-        held += solid(-DRV.at - 12 + i * 1.5, 31, CRATE.s / 2, CRATE.s / 2, 4 + i * CRATE.h, 4 + (i + 1) * CRATE.h, CRATE.r, 1.3);
+        held += solid(-DRV.at - 14 + i * 1.5, 35, CRATE.s / 2, CRATE.s / 2, 4 + i * CRATE.h, 4 + (i + 1) * CRATE.h, CRATE.r, 1.3);
       const key = r + back + mid + held;
       if (key === lastDraw) return;
       lastDraw = key;

@@ -487,12 +487,13 @@ class StreamTest(Folder):
         gate = threading.Event()
         real_walk = engine.walk
 
-        def slow_walk(src, cancel=None):
+        def slow_walk(src, cancel=None, threads=1):
             for i, item in enumerate(real_walk(src, cancel)):
                 yield item
                 if item[0] == "file" and not gate.is_set():
-                    gate.wait(10)                      # counting stalls after the first file
-        with mock.patch.object(engine, "walk", slow_walk):
+                    yield ("tick",)                    # the first folder is handed over...
+                    gate.wait(10)                      # ...then counting stalls
+        with mock.patch.object(engine, "fast_walk", slow_walk):
             job = engine.Job(self.src, self.dst, "copy")
             t = threading.Thread(target=job.run, daemon=True)
             t.start()
@@ -506,6 +507,33 @@ class StreamTest(Folder):
             t.join(10)
         self.assertEqual(job.state, "done", job.message)
         self.assertFalse(job.counting)
+        self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+
+class ScannerTest(Folder):
+    def test_parallel_count_matches_the_plain_walk(self):
+        plain = sorted((i[1:] if i[0] == "dir" else i[2:]) for i in engine.walk(self.src) if i[0] != "tick")
+        fast = sorted((i[1:] if i[0] == "dir" else i[2:]) for i in engine.fast_walk(self.src, None, 4) if i[0] != "tick")
+        self.assertEqual(plain, fast)
+
+    def test_a_folder_comes_before_what_is_inside_it(self):
+        seen = set()
+        for it in engine.fast_walk(self.src, None, 4):
+            if it[0] == "dir":
+                seen.add(it[1])
+            elif it[0] == "file" and os.sep in it[2]:
+                self.assertIn(os.path.dirname(it[2]), seen)
+
+    def test_scanner_counts_and_a_job_follows_it_without_counting_again(self):
+        sc = engine.Scanner(self.src, threads=4)
+        calls = []
+        real = engine.fast_walk
+        with mock.patch.object(engine, "fast_walk", lambda *a, **k: calls.append(1) or real(*a, **k)):
+            job = engine.Job(self.src, self.dst, "copy", scanner=sc)
+            job.run()
+        self.assertEqual(job.state, "done", job.message)
+        self.assertEqual(calls, [])                    # the job did not start a second count
+        self.assertEqual(job.total_files, sc.files)
         self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
 
 

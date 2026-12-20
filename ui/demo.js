@@ -11,6 +11,15 @@ window.BigMoveDemo = function () {
     pick_folder: async () => job === null && !window.__pickedSrc
       ? (window.__pickedSrc = true, { path: "/Users/me/Pictures/Photo Library", name: "Photo Library", is_folder: true, drive: drive("Main drive", 494 * GB, 252 * GB) })
       : { path: "/Volumes/Backup 2TB/Archive", name: "Archive", is_folder: true, drive: drive("Backup 2TB", 1863 * GB, 904 * GB) },
+    // Counting that takes a few seconds, like a big folder (?count=NN sets the seconds)
+    precheck: async () => ({ same_drive: false, free: 904 * GB, exists: false, is_folder: true, target: "/Volumes/Backup 2TB/Archive/Photo Library" }),
+    check_start: async () => { window.__countT0 = Date.now(); return true; },
+    check_status: async () => {
+      const secs = +(new URLSearchParams(location.search).get("count") || 7), t = (Date.now() - window.__countT0) / 1000, f = Math.min(1, t / secs);
+      const info = { files: 106054, bytes: 88.1 * GB, is_folder: true, exists: false, same_drive: false, free: 904 * GB, target: "/Volumes/Backup 2TB/Archive/Photo Library" };
+      return { done: f >= 1, files: Math.round(info.files * f), bytes: info.bytes * f, seconds: t, info: f >= 1 ? info : null };
+    },
+    open_link: async (n) => { console.log("open", n); return true; },
     check: async () => { await new Promise((r) => setTimeout(r, 500)); return { files: 1284, bytes: 48.6 * GB, is_folder: true, exists: false, same_drive: false, free: 904 * GB, target: "/Volumes/Backup 2TB/Archive/Photo Library" }; },
     start: async (s, d, mode) => {
       job = { t0: Date.now(), done: 0, files: 0, total: 48.6 * GB, n: 1284, recent: [], mode, cancel: false, cur: 0, curSize: 1, curDone: 0, state: "running", last: Date.now(), speed: 0, questions: [], asked: 0 };
@@ -67,16 +76,9 @@ window.addEventListener("load", () => {
   if (!shot) return;
   const $ = (id) => document.getElementById(id), wait = (ms) => new Promise((r) => setTimeout(r, ms));
   if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme");
-  // A still picture can't show motion, so animations are switched off and a few packets are placed by hand.
   const st = document.createElement("style");
   st.textContent = "*,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important}";
   document.head.appendChild(st);
-  const packets = () => [[18, -6, 0], [41, 7, 1], [63, -3, 0], [84, 5, 1]].forEach(([x, y, small]) => {
-    const p = document.createElement("div");
-    p.className = "packet";
-    p.style.cssText = `animation:none!important;left:${x}%;transform:translateY(${y}px) scale(${small ? .7 : 1})`;
-    $("lane").appendChild(p);
-  });
   (async () => {
     await wait(200); $("pickSrcFolder").click();
     await wait(200); $("pickDst").click();
@@ -84,6 +86,6 @@ window.addEventListener("load", () => {
     if (shot === "setup") return;
     $("startBtn").click();
     if (shot === "done") { await wait(3000); window.__demoApi.finish(); }
-    else { await wait(600); packets(); }
+    else await wait(600);
   })();
 });

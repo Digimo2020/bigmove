@@ -15,7 +15,7 @@ import webview
 import engine
 import tray
 
-VERSION = "1.0.5"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.0.6"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -77,33 +77,33 @@ class Api:
                 "exists": os.path.exists(target), "is_folder": os.path.isdir(src), "target": target}
 
     def check_start(self, src, dst):
-        """Count in the background so the window stays live; check_status shows progress."""
+        """Count in the background (several folders at once) so the window stays live.
+        The same count is handed to the copy when Start is pressed, so it is never
+        done twice. check_status shows progress."""
         if self._counter:
-            self._counter["cancel"].set()
-        c = {"src": src, "dst": dst, "files": 0, "bytes": 0, "info": None,
-             "cancel": threading.Event()}
+            self._counter["scanner"].cancel.set()
+        c = {"src": src, "dst": dst, "info": None, "scanner": engine.Scanner(src)}
         self._counter = c
-
-        def progress(n, b):
-            c["files"], c["bytes"] = n, b
-
-        def work():
-            try:
-                c["info"] = engine.check(src, dst, progress, c["cancel"])
-            except engine.Cancelled:
-                pass
-            except Exception as e:
-                c["info"] = {"error": str(e)}
-        threading.Thread(target=work, daemon=True).start()
         return True
 
     def check_status(self):
         c = self._counter
         if not c:
             return None
+        sc = c["scanner"]
+        if sc.done and c["info"] is None:
+            if isinstance(sc.error, engine.Cancelled):
+                return None
+            try:
+                if sc.error is not None:
+                    raise sc.error
+                c["info"] = engine.check(c["src"], c["dst"], listing=sc.listing())
+            except Exception as e:
+                c["info"] = {"error": str(e)}
         info = c["info"]
-        return {"done": info is not None, "files": c["files"], "bytes": c["bytes"],
-                "info": self._public(info) if info else None}
+        took = sc.took if sc.done else time.time() - sc.started
+        return {"done": info is not None, "files": sc.files, "bytes": sc.bytes,
+                "seconds": round(took, 1), "info": self._public(info) if info else None}
 
     def _busy(self):
         return bool(self._job) and self._job.state in tray.BUSY
@@ -112,15 +112,14 @@ class Api:
         if self._busy():
             return False
         c = self._counter
-        listing = None
-        if c and c["src"] == src and c["dst"] == dst and c["info"] and "_listing" in c["info"]:
-            listing = c["info"]["_listing"]     # already counted: don't count again
-        else:
-            if c:
-                c["cancel"].set()
+        scanner = None
+        if c and c["src"] == src and c["dst"] == dst and not c["scanner"].cancel.is_set():
+            scanner = c["scanner"]              # counted (or still counting): don't count again
+        elif c:
+            c["scanner"].cancel.set()
         # ask=True: a file that keeps failing is held and the window asks about it,
         # while the other files keep going.
-        self._job = engine.Job(src, dst, mode, clash, listing, ask=True)
+        self._job = engine.Job(src, dst, mode, clash, ask=True, scanner=scanner)
         threading.Thread(target=self._job.run, daemon=True).start()
         return True
 
@@ -154,6 +153,18 @@ class Api:
 
     def version(self):
         return VERSION
+
+    # Only these two addresses can be opened from the About card. The window sends a
+    # short name, never an address, so nothing else can be opened through it.
+    LINKS = {"linkedin": "https://www.linkedin.com/in/fahimdigital/",
+             "github": "https://github.com/Digimo2020/bigmove"}
+
+    def open_link(self, name):
+        url = self.LINKS.get(name)
+        if not url:
+            return False
+        import webbrowser
+        return bool(webbrowser.open(url))
 
     # -- tray ----------------------------------------------------------------
     def tray_available(self):
