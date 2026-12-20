@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="auto">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <title>BigMove</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -21,6 +21,8 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r=".6" class="dot"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
 </svg>
 
 <div class="app" id="app">
@@ -39,7 +41,12 @@
     <header class="top">
       <button class="icon-btn" id="panelToggle" aria-label="Show or hide activity panel" aria-expanded="true"><svg><use href="#i-panel"/></svg></button>
       <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>BigMove<span class="ver" id="ver"></span></div>
-      <button class="icon-btn" id="themeBtn" aria-label="Theme: follow system"><svg><use href="#i-auto"/></svg></button>
+      <button class="icon-btn" id="aboutBtn" aria-label="About BigMove"><svg><use href="#i-info"/></svg></button>
+      <div class="seg" id="themeSeg" role="group" aria-label="Colour theme">
+        <button data-theme-set="auto" aria-pressed="false" title="Auto: follows your computer's light or dark setting"><svg><use href="#i-auto"/></svg><span>Auto</span></button>
+        <button data-theme-set="light" aria-pressed="false" title="Light"><svg><use href="#i-sun"/></svg><span>Light</span></button>
+        <button data-theme-set="dark" aria-pressed="false" title="Dark"><svg><use href="#i-moon"/></svg><span>Dark</span></button>
+      </div>
     </header>
 
     <!-- 1. Setup -->
@@ -104,39 +111,50 @@
     <!-- 2. Transfer in progress -->
     <section class="view view-run" aria-labelledby="runTitle">
       <h1 id="runTitle" class="sr-only">Transfer in progress</h1>
-      <div class="flow">
-        <div class="node" id="nodeSrc">
-          <svg class="node-ico"><use href="#i-drive"/></svg>
-          <strong class="node-name">Source</strong>
-          <span class="node-sub">Reading</span>
+      <figure class="stage" id="figCard">
+        <div class="stage-main">
+          <div class="stage-fig" id="stageFig">
+            <span class="fc tl" id="fcRoute">Source → Destination</span>
+            <span class="fc tr" id="fcMode"></span>
+            <svg class="fig" id="fig" aria-hidden="true"></svg>
+            <span class="fc bl" id="fcState">Getting ready</span>
+            <span class="fc br" id="fcRate">rate –</span>
+          </div>
+          <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gauge">
+            <svg viewBox="0 0 200 200" class="ring">
+              <circle cx="100" cy="100" r="88" class="ring-track"/>
+              <circle cx="100" cy="100" r="88" class="ring-fill" id="ringFill"/>
+            </svg>
+            <div class="gauge-text">
+              <span class="pct"><b id="pct">0</b><i>%</i></span>
+              <span class="gauge-sub" id="gaugeSub">Getting ready</span>
+            </div>
+          </div>
         </div>
-        <div class="lane" id="lane" aria-hidden="true">
-          <div class="lane-track"><div class="lane-fill" id="laneFill"></div></div>
+        <div class="landing" id="landWrap">
+          <canvas id="land" aria-hidden="true"></canvas>
+          <span class="land-tip" id="landTip" hidden></span>
+          <div class="land-cap"><span id="landL">Files landing on the destination</span><span id="landR"></span></div>
         </div>
-        <div class="node" id="nodeDst">
-          <svg class="node-ico"><use href="#i-drive"/></svg>
-          <strong class="node-name">Destination</strong>
-          <span class="node-sub">Writing</span>
-          <div class="cap mini"><div class="cap-bar"><span class="cap-used"></span><span class="cap-add"></span><span class="cap-todo"></span></div></div>
-        </div>
-      </div>
-
-      <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gauge">
-        <svg viewBox="0 0 200 200" class="ring">
-          <circle cx="100" cy="100" r="88" class="ring-track"/>
-          <circle cx="100" cy="100" r="88" class="ring-fill" id="ringFill"/>
-        </svg>
-        <div class="gauge-text">
-          <span class="pct"><b id="pct">0</b><i>%</i></span>
-          <span class="gauge-sub" id="gaugeSub">Getting ready</span>
-        </div>
-      </div>
+      </figure>
 
       <div class="tiles">
         <div class="tile"><span class="tile-label">Sent</span><b class="tile-value" id="tSent">0 B</b><span class="tile-sub" id="tSentSub">of 0 B</span></div>
         <div class="tile"><span class="tile-label">Files</span><b class="tile-value" id="tFiles">0</b><span class="tile-sub" id="tFilesSub">of 0</span></div>
         <div class="tile"><span class="tile-label">Speed</span><b class="tile-value" id="tSpeed">–</b><span class="tile-sub" id="tSpeedSub">per second</span></div>
         <div class="tile"><span class="tile-label">Time left</span><b class="tile-value" id="tLeft">–</b><span class="tile-sub" id="tLeftSub">0 s so far</span></div>
+      </div>
+
+      <div class="card ask" id="askCard" role="region" aria-labelledby="askTitle" aria-live="polite" hidden>
+        <div class="card-head">
+          <span id="askTitle">These files need your answer</span>
+          <span class="ask-all">
+            <button class="mini-btn" id="retryAll">Try all again</button>
+            <button class="mini-btn" id="skipAll">Skip all</button>
+          </span>
+        </div>
+        <p class="ask-note" id="askNote">BigMove keeps sending the other files while you decide.</p>
+        <ul class="ask-list" id="askList"></ul>
       </div>
 
       <div class="card chart-card">
@@ -150,7 +168,10 @@
         <div class="bar"><span id="curBar"></span></div>
       </div>
 
-      <button class="btn danger wide" id="cancelBtn">Cancel</button>
+      <div class="run-actions">
+        <button class="btn wide" id="trayBtn" hidden>Hide to tray (keeps going)</button>
+        <button class="btn danger wide" id="cancelBtn">Cancel</button>
+      </div>
     </section>
 
     <!-- 3. Finished -->
@@ -172,6 +193,22 @@
   </main>
 </div>
 
+<div class="modal" id="about" role="dialog" aria-modal="true" aria-labelledby="aboutTitle" hidden>
+  <div class="modal-card">
+    <div class="mark big" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h2 id="aboutTitle">BigMove <span class="ver" id="aboutVer"></span></h2>
+    <p>Copies and moves big files and folders. It starts at once, shows the time left, and asks you about any file that gets stuck while the others keep going. A move removes the original only after the copy has arrived safely.</p>
+    <p class="by">Made by <b>Fahim</b>, built with help from Claude.</p>
+    <div class="links">
+      <button class="btn" data-link="linkedin"><svg><use href="#i-link"/></svg>LinkedIn</button>
+      <button class="btn" data-link="github"><svg><use href="#i-link"/></svg>GitHub</button>
+    </div>
+    <button class="primary small" id="aboutClose">Close</button>
+  </div>
+</div>
+
+<script src="flowfig.js"></script>
+<script src="landing.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 </body>

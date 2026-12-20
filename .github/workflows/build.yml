@@ -41,7 +41,7 @@ jobs:
 
       - name: Build BigMove.exe
         if: runner.os == 'Windows'
-        run: pyinstaller --noconfirm --clean --windowed --onefile --name BigMove --add-data "ui;ui" bigmove.py
+        run: pyinstaller --noconfirm --clean --windowed --onefile --name BigMove --add-data "ui;ui" --hidden-import pystray._win32 bigmove.py
       - name: Check the built BigMove.exe starts and copies
         if: runner.os == 'Windows'
         shell: pwsh
