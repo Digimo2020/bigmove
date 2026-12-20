@@ -39,36 +39,36 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match VERSION $V in bigmove.py"; exit 1
           fi
 
-      - name: Build BigMove.exe
+      - name: Build Digimo Toolbox.exe
         if: runner.os == 'Windows'
-        run: pyinstaller --noconfirm --clean --windowed --onefile --name BigMove --add-data "ui;ui" bigmove.py
-      - name: Check the built BigMove.exe starts and copies
+        run: pyinstaller --noconfirm --clean --windowed --onefile --name "Digimo Toolbox" --icon brand/app-icon.ico --add-data "ui;ui" bigmove.py
+      - name: Check the built Digimo Toolbox.exe starts and copies
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\BigMove.exe -ArgumentList "--selftest" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "BigMove.exe self-test failed with exit code $($p.ExitCode)" }
-          Write-Host "BigMove.exe self-test passed"
-          Rename-Item dist\BigMove.exe "BigMove-$env:V.exe"
+          $p = Start-Process -FilePath "dist\Digimo Toolbox.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Digimo Toolbox.exe self-test failed with exit code $($p.ExitCode)" }
+          Write-Host "Digimo Toolbox.exe self-test passed"
+          Rename-Item "dist\Digimo Toolbox.exe" "DigimoToolbox-$env:V.exe"
 
-      - name: Build BigMove.app
+      - name: Build Digimo Toolbox.app
         if: runner.os == 'macOS'
-        run: pyinstaller --noconfirm --clean --windowed --name BigMove --add-data "ui:ui" bigmove.py
-      - name: Check the built BigMove.app starts and copies
+        run: pyinstaller --noconfirm --clean --windowed --name "Digimo Toolbox" --icon brand/app-icon.icns --add-data "ui:ui" bigmove.py
+      - name: Check the built Digimo Toolbox.app starts and copies
         if: runner.os == 'macOS'
         run: |
-          dist/BigMove.app/Contents/MacOS/BigMove --selftest
-          echo "BigMove.app self-test passed"
-      - name: Zip BigMove.app
+          "dist/Digimo Toolbox.app/Contents/MacOS/Digimo Toolbox" --selftest
+          echo "Digimo Toolbox.app self-test passed"
+      - name: Zip Digimo Toolbox.app
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent dist/BigMove.app "dist/BigMove-Mac-$V.zip"
+        run: ditto -c -k --keepParent "dist/Digimo Toolbox.app" "dist/DigimoToolbox-Mac-$V.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BigMove-${{ matrix.name }}
+          name: DigimoToolbox-${{ matrix.name }}
           path: |
-            dist/BigMove-*.exe
-            dist/BigMove-Mac-*.zip
+            dist/DigimoToolbox-*.exe
+            dist/DigimoToolbox-Mac-*.zip
           if-no-files-found: error
 
   release:
@@ -90,12 +90,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "${{ github.ref_name }}" out/BigMove-*.exe out/BigMove-Mac-*.zip
-          --repo "${{ github.repository }}" --title "BigMove ${{ github.ref_name }}" --generate-notes
+          gh release create "${{ github.ref_name }}" out/DigimoToolbox-*.exe out/DigimoToolbox-Mac-*.zip
+          --repo "${{ github.repository }}" --title "Digimo Toolbox ${{ github.ref_name }}" --generate-notes
       - name: Point the README download links at this version
         run: |
           V="${GITHUB_REF_NAME#v}"
-          sed -i -E "s#/v[0-9]+\.[0-9]+\.[0-9]+/BigMove#/v$V/BigMove#g; s#(BigMove(-Mac)?-)[0-9]+\.[0-9]+\.[0-9]+\.(exe|zip)#\1$V.\3#g" README.md
+          sed -i -E "s#/v[0-9]+\.[0-9]+\.[0-9]+/(BigMove|DigimoToolbox)#/v$V/DigimoToolbox#g; s#(BigMove|DigimoToolbox)(-Mac)?-[0-9]+\.[0-9]+\.[0-9]+\.(exe|zip)#DigimoToolbox\2-$V.\3#g" README.md
           git diff --stat
           if ! git diff --quiet; then
             git config user.name "github-actions[bot]"

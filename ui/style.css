@@ -1,4 +1,4 @@
-/* BigMove — one set of theme variables, used by every part of the window. */
+/* Digimo Toolbox — one set of theme variables, used by every part of the window. */
 :root {
   --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
@@ -106,16 +106,11 @@ body.resizing .panel { transition: none; }
 }
 .brand { flex: 1; display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
 .ver { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: -2px; }
-.mark { display: inline-flex; gap: 3px; align-items: flex-end; height: 18px; }
-.mark i { width: 5px; border-radius: 2px; background: var(--accent); }
-.mark i:nth-child(1) { height: 8px; opacity: .45; }
-.mark i:nth-child(2) { height: 13px; opacity: .7; }
-.mark i:nth-child(3) { height: 18px; }
-body[data-view="run"] .mark i { animation: markPulse 1.2s var(--ease) infinite; }
-body[data-view="run"] .mark i:nth-child(2) { animation-delay: .15s; }
-body[data-view="run"] .mark i:nth-child(3) { animation-delay: .3s; }
-@keyframes markPulse { 50% { transform: scaleY(.55); } }
-.mark i { transform-origin: bottom; }
+.brand-logo { height: 40px; width: auto; flex: none; }
+.logo-dark { display: none; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] .logo-light { display: none; } :root[data-theme="auto"] .logo-dark { display: block; } }
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="dark"] .logo-dark { display: block; }
 
 .icon-btn { width: 40px; height: 40px; border-radius: 12px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--muted); transition: background .2s, color .2s; }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }

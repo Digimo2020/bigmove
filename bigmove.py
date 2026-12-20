@@ -1,4 +1,4 @@
-"""BigMove: copy or move big files and folders, with a live animated view.
+"""Digimo Toolbox: copy or move big files and folders, with a live animated view.
 
 Works on Windows and Mac. Start it with:  python bigmove.py
 """
@@ -179,7 +179,7 @@ def main():
         sys.exit(selftest())
     api = Api()
     api.window = webview.create_window(
-        "BigMove " + VERSION, resource("ui", "index.html"), js_api=api,
+        "Digimo Toolbox " + VERSION, resource("ui", "index.html"), js_api=api,
         width=1120, height=800, min_size=(400, 620), background_color="#0d1015")
     api.window.events.loaded += api.watch_drops
     webview.start(debug="--debug" in sys.argv)

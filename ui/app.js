@@ -1,4 +1,4 @@
-/* BigMove window logic. Python does the copying; this file only shows it. */
+/* Digimo Toolbox window logic. Python does the copying; this file only shows it. */
 (() => {
   const $ = (id) => document.getElementById(id);
   const body = document.body;
@@ -139,7 +139,7 @@
       dropNote("");
     } else {
       state.src = first; fillEnd($("fromCard"), first, first.is_folder ? "folder" : "file");
-      dropNote(items.length > 1 ? `Took “${first.name}”. BigMove sends one file or folder at a time; put several in one folder to send them together.` : "");
+      dropNote(items.length > 1 ? `Took “${first.name}”. Digimo Toolbox sends one file or folder at a time; put several in one folder to send them together.` : "");
     }
     const asking = zone === "src" && !state.dst;
     refreshCheck();
