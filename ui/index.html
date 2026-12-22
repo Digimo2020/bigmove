@@ -66,6 +66,12 @@
 
     <!-- 1. Setup -->
     <section class="view view-setup" aria-labelledby="setupTitle">
+      <button class="run-strip" id="runStrip" hidden>
+        <span class="rs-dot" aria-hidden="true"></span>
+        <span class="rs-text" id="runStripText"></span>
+        <span class="rs-go" id="runStripGo">Show progress</span>
+      </button>
+      <div class="queue-box" id="queueBox" hidden></div>
       <h1 id="setupTitle">Copy or move big files</h1>
       <p class="lead">Drag a file or folder into this window, or pick it below.</p>
 
@@ -172,6 +178,8 @@
         <div class="bar"><span id="curBar"></span></div>
       </div>
 
+      <div class="queue-box" id="runQueue" hidden></div>
+      <button class="btn wide" id="addMoreBtn">Add another to the queue</button>
       <button class="btn danger wide" id="cancelBtn">Cancel</button>
     </section>
 
@@ -186,6 +194,7 @@
         <div class="tile"><span class="tile-label">Average speed</span><b class="tile-value" id="dSpeed">–</b></div>
         <div class="tile"><span class="tile-label">Took</span><b class="tile-value" id="dTime">–</b></div>
       </div>
+      <div class="queue-box" id="doneList" hidden></div>
       <div class="actions">
         <button class="primary" id="revealBtn">Show in folder</button>
         <button class="btn wide" id="againBtn">New transfer</button>

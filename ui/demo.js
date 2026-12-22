@@ -4,7 +4,9 @@ window.BigMoveDemo = function () {
   const GB = 1073741824;
   const names = ["DCIM/IMG_4021.MOV", "DCIM/IMG_4022.HEIC", "Projects/site/render_final.exr", "Projects/site/model.blend",
     "Music/Album/01 Opening.flac", "Backups/2026-11.sparsebundle/band.3f", "Video/raw/clip_0042.mp4", "Docs/Contract.pdf"];
-  let job = null;
+  let job = null, nextId = 1, waiting = [], finished = [];
+  const mkJob = (mode, meta) => ({ id: nextId++, meta, t0: Date.now(), done: 0, files: 0, total: (meta.bytes || 48.6 * GB), n: meta.files || 1284, recent: [], mode, cancel: false, cur: 0, curSize: 1, curDone: 0, state: "running", last: Date.now(), speed: 0 });
+  const ended = (j) => ["done", "cancelled", "failed"].includes(j.state);
   const drive = (name, total, free) => ({ name, total, free, used: total - free, path: "/" });
   return {
     pick_file: async () => ({ path: "/Users/me/Movies/Holiday 2026.mov", name: "Holiday 2026.mov", is_folder: false, drive: drive("Main drive", 494 * GB, 252 * GB) }),
@@ -12,10 +14,19 @@ window.BigMoveDemo = function () {
       ? (window.__pickedSrc = true, { path: "/Users/me/Pictures/Photo Library", name: "Photo Library", is_folder: true, drive: drive("Main drive", 494 * GB, 252 * GB) })
       : { path: "/Volumes/Backup 2TB/Archive", name: "Archive", is_folder: true, drive: drive("Backup 2TB", 1863 * GB, 904 * GB) },
     check: async () => { await new Promise((r) => setTimeout(r, 500)); return { files: 1284, bytes: 48.6 * GB, is_folder: true, exists: false, same_drive: false, free: 904 * GB, target: "/Volumes/Backup 2TB/Archive/Photo Library" }; },
-    start: async (s, d, mode) => {
-      job = { t0: Date.now(), done: 0, files: 0, total: 48.6 * GB, n: 1284, recent: [], mode, cancel: false, cur: 0, curSize: 1, curDone: 0, state: "running", last: Date.now(), speed: 0 };
+    start: async (s, d, mode, clash, meta) => {
+      finished = []; waiting = [];
+      job = mkJob(mode, meta || {});
       return true;
     },
+    queue_add: async (s, d, mode, clash, meta) => {
+      if (!job || (ended(job) && !waiting.length)) { finished = []; job = mkJob(mode, meta || {}); return { id: job.id, started: true }; }
+      const it = { id: nextId++, name: (meta || {}).name, mode, meta: meta || {} };
+      waiting.push(it);
+      return { id: it.id, started: false };
+    },
+    queue_remove: async (id) => { const n = waiting.length; waiting = waiting.filter((w) => w.id !== id); return waiting.length < n; },
+    queue_clear: async () => { const n = waiting.length; waiting = []; return n; },
     finish: () => { if (job) { job.t0 -= 41000; job.done = job.total - 1; job.curSize = 1; job.curDone = 0; } },
     cancel: async () => { if (job) job.cancel = true; },
     drive: async () => drive("Backup 2TB", 1863 * GB, 860 * GB),
@@ -85,7 +96,17 @@ window.BigMoveDemo = function () {
         if (job.cancel) job.state = "cancelled";
       }
       const elapsed = (now - job.t0) / 1000;
-      return { state: job.state, message: job.state === "cancelled" ? "Nothing half-copied was left behind, and the originals are untouched." : "", mode: job.mode, instant: false,
+      const row = (j) => ({ id: j.id, name: j.meta.name, mode: j.mode, state: j.state, files: j.files, skipped: 0, failed: 0, bytes: j.done, elapsed: (Date.now() - j.t0) / 1000, dst: j.meta.dst_path });
+      if (ended(job) && waiting.length) {                    // the next one in line takes over
+        finished.push(row(job));
+        const it = waiting.shift();
+        job = mkJob(it.mode, it.meta);
+      }
+      const rows = finished.concat(ended(job) ? [row(job)] : []);
+      const batch = { jobs: rows.length, ok: rows.filter((r) => r.state === "done").length, stopped: rows.filter((r) => r.state === "cancelled").length, problems: 0,
+        bytes: rows.reduce((a, r) => a + r.bytes, 0), files: rows.reduce((a, r) => a + r.files, 0), elapsed: rows.reduce((a, r) => a + r.elapsed, 0), last_dst: rows.length ? rows[rows.length - 1].dst : null, rows };
+      return { job_id: job.id, meta: job.meta, more: waiting.length > 0, batch, queue: waiting.map((w) => ({ id: w.id, name: w.name, mode: w.mode, meta: w.meta })),
+        state: job.state, message: job.state === "cancelled" ? "Nothing half-copied was left behind, and the originals are untouched." : "", mode: job.mode, instant: false,
         total_bytes: job.total, done_bytes: job.done, total_files: job.n, done_files: job.files, skipped: Math.floor(job.files / 97),
         current: job.cur, current_size: job.curSize, current_done: job.curDone, speed: job.state === "running" ? job.speed : 0, elapsed,
         left: job.speed ? (job.total - job.done) / job.speed : null, recent: job.recent.slice(-12), errors: [], error_count: 0 };
@@ -137,6 +158,14 @@ window.addEventListener("load", () => {
     if (shot === "setup") return;
     $("startBtn").click();
     if (shot === "done") { await wait(3000); window.__demoApi.finish(); }
+    else if (shot === "queue") {                      // two more jobs wait in line behind the running one
+      await wait(600); packets();
+      $("addMoreBtn").click(); await wait(200);
+      $("pickSrcFolder").click(); await wait(900); $("startBtn").click(); await wait(300);
+      $("pickFile").click(); await wait(900); $("startBtn").click(); await wait(500);
+      if (q.get("go") === "run") $("runStrip").click();
+      if (q.get("go") === "finish") { window.__demoApi.finish(); $("runStrip").click(); }
+    }
     else { await wait(600); packets(); }
   })();
 });

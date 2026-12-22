@@ -188,12 +188,11 @@
     const info = state.info, s = $("summary"), btn = $("startBtn");
     if (!info && state.src && state.dst && s.querySelector(".counting")) {
       // still counting: only refresh the button text and leave the live count alone
-      btn.textContent = "Start " + (mode() === "move" ? "moving" : "copying");
+      btn.textContent = btnLabel();
       btn.disabled = true;
       return;
     }
-    const verb = mode() === "move" ? "moving" : "copying";
-    btn.textContent = "Start " + verb;
+    btn.textContent = btnLabel();
     btn.disabled = true;
     document.querySelector(".route").classList.toggle("ready", !!(info && !info.error));
     const add = $("toCard").querySelector(".cap-add");
@@ -204,11 +203,14 @@
 
     const instant = mode() === "move" && info.same_drive && !info.exists;
     const needs = info.same_drive ? 0 : info.bytes;
-    const fits = needs <= info.free;
+    const extra = needs ? claimed(state.dst.drive) : 0;      // already promised to this drive by the running job and the queue
+    const fits = needs + extra <= info.free;
     let status;
     if (instant) status = `<span class="pill">Same drive, so the move is instant</span>`;
-    else if (!fits) status = `<span class="pill bad">Not enough space: needs ${bytes(needs)}, ${bytes(info.free)} free</span>`;
-    else status = `<span class="pill">Fits · ${bytes(info.free - needs)} free afterwards</span>`;
+    else if (!fits) status = extra
+      ? `<span class="pill bad together">Not enough space together with the others in the queue: needs ${bytes(needs + extra)}, ${bytes(info.free)} free</span>`
+      : `<span class="pill bad">Not enough space: needs ${bytes(needs)}, ${bytes(info.free)} free</span>`;
+    else status = `<span class="pill">Fits · ${bytes(info.free - needs - extra)} free afterwards</span>`;
     s.innerHTML = `<div class="sum-card"><span><b>${plural(info.files, "file")}</b></span><span><b>${bytes(info.bytes)}</b></span>${status}</div>`;
 
     // Show on the destination bar how much space the transfer will take
@@ -218,41 +220,145 @@
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  // ---------- run ----------
-  $("startBtn").onclick = async () => {
-    const ok = await api.start(state.src.path, state.dst.path, mode(), clash());
-    if (!ok) return;
-    Object.assign(state, { speeds: [], peak: 0, lastRecentKey: "", lastLogged: 0, targetPct: 0, lastDone: 0, packetClock: 0 });
+  // ---------- run + queue ----------
+  // Python keeps the line of jobs. Each job carries a small "meta" note from this window
+  // (names, sizes), so the run view never depends on what is chosen on the setup page.
+  let last = null, queueKey = "";
+  const isEnded = (s) => ["done", "cancelled", "failed"].includes(s.state) && !s.more;
+  const busy = () => !!last && !isEnded(last);
+  const btnLabel = () => busy() ? "Add to queue" : "Start " + (mode() === "move" ? "moving" : "copying");
+
+  function makeMeta() {
+    const i = state.info;
+    return { name: state.src.name, src_drive: state.src.drive?.name || "", dst_name: state.dst.name,
+             dst_path: state.dst.path, dst_drive: state.dst.drive || null, same_drive: !!i.same_drive,
+             bytes: i.bytes, files: i.files, mode: mode(), target: i.target };
+  }
+  // bytes already promised to the same drive by the running job and the jobs waiting in line
+  function claimed(drive) {
+    if (!drive || !busy()) return 0;
+    const same = (m) => m && m.dst_drive && m.dst_drive.name === drive.name && !m.same_drive;
+    let n = 0;
+    if (same(last.meta)) n += Math.max(0, (last.meta.bytes || last.total_bytes) - last.done_bytes);
+    for (const it of last.queue || []) if (same(it.meta)) n += it.meta.bytes || 0;
+    return n;
+  }
+
+  function showView(v) {
+    body.dataset.view = v;
+    if (v === "run") startFrames();
+    updateStrip();
+  }
+  function beginRun() {
+    state.jobId = null; state.pendingDone = false; state.finishing = false; queueKey = "";
+    dropNote("");
+    showView("run");
+    clearInterval(state.timer);
+    state.timer = setInterval(poll, 250);
+    poll();
+  }
+  // a job (the first one, or the next one in line) takes over the run view
+  function newJob(s) {
+    state.jobId = s.job_id; state.run = s.meta || {};
+    Object.assign(state, { speeds: [], peak: 0, lastRecentKey: "", lastLogged: 0, targetPct: 0, lastDone: 0, packetClock: 0, stopping: false });
     $("log").innerHTML = "";
-    $("nodeSrc").querySelector(".node-name").textContent = state.src.drive?.name || "Source";
-    $("nodeDst").querySelector(".node-name").textContent = state.dst.drive?.name || "Destination";
-    $("nodeSrc").querySelector(".node-sub").textContent = mode() === "move" ? "Moving from" : "Copying from";
-    $("nodeDst").querySelector(".node-sub").textContent = "to " + state.dst.name;
-    const d = state.dst.drive, dst = $("nodeDst");
+    const m = state.run;
+    $("nodeSrc").querySelector(".node-name").textContent = m.src_drive || "Source";
+    $("nodeDst").querySelector(".node-name").textContent = m.dst_drive?.name || "Destination";
+    $("nodeSrc").querySelector(".node-sub").textContent = m.mode === "move" ? "Moving from" : "Copying from";
+    $("nodeDst").querySelector(".node-sub").textContent = "to " + (m.dst_name || "");
+    const d = m.dst_drive, dst = $("nodeDst");
     if (d) {
       dst.querySelector(".cap-used").style.width = (d.used / d.total * 100) + "%";
       dst.querySelector(".cap-add").style.width = "0";
-      dst.querySelector(".cap-todo").style.width = (state.info.same_drive ? 0 : state.info.bytes / d.total * 100) + "%";
+      dst.querySelector(".cap-todo").style.width = (m.same_drive ? 0 : (m.bytes || 0) / d.total * 100) + "%";
     }
     paintPct(0);
-    body.dataset.view = "run";
-    body.classList.add("active");
-    clearInterval(state.timer);
-    state.timer = setInterval(poll, 250);
-    requestAnimationFrame(frame);
-    poll();
-  };
-  $("cancelBtn").onclick = () => { $("cancelBtn").textContent = "Stopping…"; api.cancel(); };
+    $("cancelBtn").textContent = "Cancel";
+  }
 
-  let last = null;
+  $("startBtn").onclick = async () => {
+    if (!state.src || !state.dst || !state.info) return;
+    const meta = makeMeta();
+    if (busy()) {
+      const r = await api.queue_add(state.src.path, state.dst.path, mode(), clash(), meta);
+      if (!r) return;
+      if (r.started) { beginRun(); return; }          // the job before had just finished: this one runs now
+      const name = state.src.name;
+      resetSource();
+      dropNote(`Added “${name}” to the queue. It starts by itself when the one before has finished.`);
+      poll();
+      return;
+    }
+    const ok = await api.start(state.src.path, state.dst.path, mode(), clash(), meta);
+    if (ok) beginRun();
+  };
+  $("addMoreBtn").onclick = () => showView("setup");
+  $("cancelBtn").onclick = () => { state.stopping = true; $("cancelBtn").textContent = "Stopping…"; api.cancel(); };
+  $("runStrip").onclick = () => {
+    if (last && isEnded(last) && state.pendingDone) { state.pendingDone = false; showView("done"); }
+    else showView("run");
+  };
+
+  // the line of waiting jobs (shown on the setup page and under the progress)
+  function renderQueue(s) {
+    const q = s.queue || [];
+    const key = q.map((x) => x.id).join(",");
+    if (key === queueKey) return;
+    queueKey = key;
+    const html = q.length
+      ? `<div class="queue-head"><span>Waiting in the queue (${q.length})</span><button class="queue-clear" data-clear>Clear all</button></div><ul class="queue-list">`
+        + q.map((it, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b title="${esc(it.name)}">&lrm;${esc(it.name)}</b>`
+          + `<small>${it.mode === "move" ? "Move" : "Copy"} to ${esc(it.meta.dst_name || "")}${it.meta.bytes ? " · " + bytes(it.meta.bytes) : ""}</small></span>`
+          + `<button class="q-x" data-id="${it.id}" aria-label="Remove ${esc(it.name)} from the queue" title="Remove"><svg><use href="#i-x"/></svg></button></li>`).join("")
+        + `</ul>`
+      : "";
+    for (const id of ["queueBox", "runQueue"]) { $(id).innerHTML = html; $(id).hidden = !q.length; }
+  }
+  for (const id of ["queueBox", "runQueue"]) {
+    $(id).addEventListener("click", async (e) => {
+      const x = e.target.closest(".q-x"), c = e.target.closest(".queue-clear");
+      if (x) await api.queue_remove(+x.dataset.id);
+      else if (c) await api.queue_clear();
+      else return;
+      poll();
+    });
+  }
+
+  // the bar on the setup page while a job runs in the background
+  function updateStrip() {
+    const el = $("runStrip");
+    const ended = !!last && isEnded(last);
+    const show = !!last && body.dataset.view === "setup" && (!ended || state.pendingDone);
+    el.hidden = !show;
+    if (!show) return;
+    el.classList.toggle("finished", ended);
+    if (ended) {
+      $("runStripText").textContent = last.batch && last.batch.jobs > 1 ? "The queue has finished" : "Finished";
+      $("runStripGo").textContent = "Show result";
+      return;
+    }
+    const m = last.meta || {}, pct = last.total_bytes ? Math.floor(last.done_bytes / last.total_bytes * 100) : 0;
+    const waiting = (last.queue || []).length;
+    $("runStripText").textContent = `${m.mode === "move" ? "Moving" : "Copying"} “${m.name || ""}” · ${pct}%` + (waiting ? ` · ${waiting} waiting` : "");
+    $("runStripGo").textContent = "Show progress";
+  }
+
   async function poll() {
     const s = await api.status();
     if (!s) return;
+    const wasBusy = busy();
+    if (s.job_id !== state.jobId) newJob(s);
     last = s;
     render(s);
-    if (["done", "cancelled", "failed"].includes(s.state)) {
+    renderQueue(s);
+    const end = isEnded(s);
+    body.classList.toggle("active", !end);
+    updateStrip();
+    if (wasBusy !== busy()) updateSummary();
+    if (end && !state.finishing) {
+      state.finishing = true;
       clearInterval(state.timer);
-      body.classList.remove("active");
       setTimeout(() => showDone(s), s.instant ? 500 : 900);
     }
   }
@@ -280,8 +386,8 @@
     $("curSize").textContent = s.current_size ? `${bytes(s.current_done)} of ${bytes(s.current_size)}` : "";
     $("curBar").style.width = s.current_size ? Math.min(100, s.current_done / s.current_size * 100) + "%" : "0";
 
-    const d = state.dst.drive, dst = $("nodeDst");
-    if (d && !state.info.same_drive) {
+    const d = (state.run || {}).dst_drive, dst = $("nodeDst");
+    if (d && !(state.run || {}).same_drive) {
       dst.querySelector(".cap-add").style.width = (s.done_bytes / d.total * 100) + "%";
       dst.querySelector(".cap-todo").style.width = ((s.total_bytes - s.done_bytes) / d.total * 100) + "%";
     }
@@ -294,6 +400,7 @@
       drawChart();
     }
     state.rate = s.speed;
+    if (!state.stopping) $("cancelBtn").textContent = s.more ? "Skip this one" : "Cancel";
     renderLog(s);
   }
 
@@ -324,8 +431,9 @@
     $("ringFill").style.strokeDashoffset = (552.92 * (1 - p / 100)).toFixed(2) + "px";
     $("laneFill").style.width = p + "%";
   }
+  function startFrames() { if (!state.frameOn) { state.frameOn = true; requestAnimationFrame(frame); } }
   function frame(t) {
-    if (body.dataset.view !== "run") return;
+    if (body.dataset.view !== "run") { state.frameOn = false; return; }
     const dt = state.lastFrame ? Math.min(100, t - state.lastFrame) : 16;
     state.lastFrame = t;
     const cur = state.shownPct || 0, tgt = state.targetPct || 0;
@@ -385,14 +493,21 @@
 
   // ---------- done ----------
   function showDone(s) {
-    const badge = $("badge"), use = $("badgeUse");
+    const badge = $("badge"), use = $("badgeUse"), m = state.run || {}, b = s.batch;
+    const many = !!b && b.jobs > 1;
     badge.className = "badge";
     let title, text;
-    if (s.state === "done") {
+    if (many) {
+      if (b.problems) { use.setAttribute("href", "#i-x"); badge.classList.add("bad"); setPanel(true); }
+      else if (b.stopped) { use.setAttribute("href", "#i-x"); badge.classList.add("warn"); }
+      else use.setAttribute("href", "#i-check");
+      title = b.problems ? "Queue finished, with problems" : b.stopped ? "Queue finished" : "The whole queue is done";
+      text = `${plural(b.jobs, "job")}: ${b.ok} done` + (b.stopped ? `, ${b.stopped} stopped` : "") + (b.problems ? `, ${b.problems} with problems` : "") + ".";
+    } else if (s.state === "done") {
       use.setAttribute("href", "#i-check");
       title = s.mode === "move" ? "All moved" : "All copied";
       text = s.instant ? "Same drive, so it was moved instantly." :
-        `${plural(s.done_files - s.skipped, "file")} arrived safely in ${esc(state.dst.name)}.` + (s.skipped ? ` ${s.skipped} skipped.` : "");
+        `${plural(s.done_files - s.skipped, "file")} arrived safely in ${esc(m.dst_name || "")}.` + (s.skipped ? ` ${s.skipped} skipped.` : "");
     } else if (s.state === "cancelled") {
       use.setAttribute("href", "#i-x"); badge.classList.add("warn");
       title = "Stopped"; text = s.message;
@@ -403,15 +518,26 @@
     }
     $("doneTitle").textContent = title;
     $("doneText").textContent = text;
-    $("dSent").textContent = bytes(s.done_bytes);
-    $("dFiles").textContent = (s.done_files - s.skipped - s.error_count).toLocaleString();
-    $("dSpeed").textContent = s.elapsed > 0.2 && !s.instant ? bytes(s.done_bytes / s.elapsed) + "/s" : "Instant";
-    $("dTime").textContent = s.elapsed < 1 ? "< 1 s" : duration(s.elapsed);
-    body.dataset.view = "done";
+    const sent = many ? b.bytes : s.done_bytes, files = many ? b.files : s.done_files - s.skipped - s.error_count;
+    const took = many ? b.elapsed : s.elapsed;
+    $("dSent").textContent = bytes(sent);
+    $("dFiles").textContent = files.toLocaleString();
+    $("dSpeed").textContent = took > 0.2 && !(s.instant && !many) ? bytes(sent / took) + "/s" : "Instant";
+    $("dTime").textContent = took < 1 ? "< 1 s" : duration(took);
+    state.revealPath = many ? (b.last_dst || m.dst_path) : (m.target || m.dst_path);
+    const label = { done: "Done", cancelled: "Stopped", failed: "Problems" };
+    $("doneList").innerHTML = many
+      ? `<ul class="queue-list">` + b.rows.map((r, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b title="${esc(r.name)}">&lrm;${esc(r.name)}</b>`
+        + `<small>${r.mode === "move" ? "Move" : "Copy"} · ${plural(r.files, "file")} · ${bytes(r.bytes)}${r.failed ? ` · ${r.failed} failed` : ""}</small></span>`
+        + `<span class="q-state ${r.state === "done" && !r.failed ? "ok" : r.state === "cancelled" ? "warn" : "bad"}">${r.state === "done" && r.failed ? "Problems" : label[r.state] || r.state}</span></li>`).join("") + `</ul>`
+      : "";
+    $("doneList").hidden = !many;
     $("cancelBtn").textContent = "Cancel";
+    if (body.dataset.view === "run") showView("done");
+    else { state.pendingDone = true; updateStrip(); }
   }
-  $("revealBtn").onclick = () => api.reveal(state.info?.target || state.dst.path);
-  $("againBtn").onclick = () => {
+  $("revealBtn").onclick = () => api.reveal(state.revealPath || state.dst?.path);
+  function resetSource() {
     state.src = null; state.info = null;
     const c = $("fromCard");
     c.className = "end empty";
@@ -420,7 +546,11 @@
     c.querySelector(".cap").hidden = true;
     if (state.dst) api.drive(state.dst.path).then((d) => { state.dst.drive = d; fillEnd($("toCard"), state.dst, "drive"); });
     updateSummary();
-    body.dataset.view = "setup";
+  }
+  $("againBtn").onclick = () => {
+    state.pendingDone = false;
+    resetSource();
+    showView("setup");
   };
 
   // ---------- tools: tabs on top + the Apps list ----------

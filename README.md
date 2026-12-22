@@ -40,6 +40,7 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 - **Speed graph** over time, with the peak.
 - **Now sending:** the current file and its own progress bar.
 - **Destination drive bar** filling up as data arrives.
+- **Queue (version 1.1.1):** while something is copying or moving, press **Add another to the queue**, pick the next file or folder and press **Add to queue**. The jobs run one at a time, and each starts by itself when the one before has finished. Waiting jobs can be removed, a stopped or failed job does not stop the rest, and the last screen lists every job. Copy and Move can be mixed.
 - **Activity panel:** every file as it arrives, skipped or failed. You can close it or drag it wider.
 - **Light and dark** theme, or follow the system. It also fits a narrow window:
 

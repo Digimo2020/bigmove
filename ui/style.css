@@ -613,3 +613,38 @@ body[data-img="1"] .view-image h1 { margin-bottom: 8px; }
 .img-right { position: relative; }
 .img-toast { position: absolute; left: 22px; right: 22px; top: 22px; z-index: 5; margin: 0; box-shadow: var(--shadow); background: color-mix(in srgb, var(--accent-soft) 100%, var(--surface)); backdrop-filter: blur(6px); }
 .img-toast.bad { background: color-mix(in srgb, var(--bad-soft) 100%, var(--surface)); }
+
+/* ---------- Copy queue ---------- */
+.run-strip { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 14px; padding: 12px 16px; border-radius: var(--r); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); color: var(--text); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.run-strip[hidden] { display: none; }
+.run-strip:hover { border-color: var(--accent); }
+.rs-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: rsPulse 1.2s ease-in-out infinite; }
+.run-strip.finished .rs-dot { animation: none; }
+.rs-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-go { flex: none; color: var(--accent); }
+@keyframes rsPulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .rs-dot { animation: none; } }
+
+.queue-box { margin: 14px 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.queue-box[hidden] { display: none; }
+.queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+.queue-clear { border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.queue-clear:hover { color: var(--bad); }
+.queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.queue-list li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.q-no { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+.q-text { flex: 1; min-width: 0; display: grid; }
+.q-text b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-x { flex: none; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.q-x:hover { color: var(--bad); background: var(--bad-soft); }
+.q-x svg { width: 16px; height: 16px; }
+#addMoreBtn { margin-bottom: 10px; }
+.summary .pill.bad.together { white-space: normal; }
+.q-state { flex: none; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.q-state.warn { background: var(--surface-2); color: var(--muted); }
+.q-state.bad { background: var(--bad-soft); color: var(--bad); }
+#doneList { margin: 0 0 14px; }
+#runStrip:not([hidden]) + #queueBox:not([hidden]) { margin-top: -6px; }
+#queueBox { margin-bottom: 18px; }
+.queue-box { text-align: left; }

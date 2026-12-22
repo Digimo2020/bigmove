@@ -14,10 +14,11 @@ import capture
 import colors
 import engine
 import imagetool
+import jobqueue
 import settings
 import tray
 
-VERSION = "1.1.0"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.1"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -30,7 +31,7 @@ class Api:
     """Everything the window can ask Python to do."""
 
     def __init__(self):
-        self.job = None
+        self.queue = jobqueue.JobQueue(self._make_job)   # copy / move jobs, one after the other
         self._window = None
         self._tray = None                    # the tray icon, for its small notes
         self.counter = None                  # the counting that runs after a pick
@@ -92,26 +93,41 @@ class Api:
         return {"done": info is not None, "files": c["files"], "bytes": c["bytes"],
                 "info": self._public(info) if info else None}
 
-    def start(self, src, dst, mode, clash):
-        if self.job and self.job.state in ("checking", "running", "cleaning"):
-            return False
-        c = self.counter
-        listing = None
-        if c and c["src"] == src and c["dst"] == dst and c["info"] and "_listing" in c["info"]:
-            listing = c["info"]["_listing"]     # already counted: don't count again
-        else:
-            if c:
+    @staticmethod
+    def _make_job(item):
+        return engine.Job(item["src"], item["dst"], item["mode"], item["clash"], item.get("listing"))
+
+    def queue_add(self, src, dst, mode, clash, meta=None):
+        """Start the job now if nothing runs, otherwise put it at the end of the line.
+        meta is the window's own note about the job (names, sizes) and is handed back in status()."""
+        item = {"src": src, "dst": dst, "mode": mode, "clash": clash, "meta": meta or {}}
+        if not self.queue.busy():
+            c = self.counter
+            if c and c["src"] == src and c["dst"] == dst and c["info"] and "_listing" in c["info"]:
+                item["listing"] = c["info"]["_listing"]     # already counted: don't count again
+            elif c:
                 c["cancel"].set()
-        self.job = engine.Job(src, dst, mode, clash, listing)
-        threading.Thread(target=self.job.run, daemon=True).start()
-        return True
+        job_id, started = self.queue.add(item)
+        return {"id": job_id, "started": started}
+
+    def start(self, src, dst, mode, clash, meta=None):
+        """Start at once. False if something is already running (use queue_add to wait in line)."""
+        if self.queue.busy():
+            return False
+        return bool(self.queue_add(src, dst, mode, clash, meta)["started"])
+
+    def queue_remove(self, job_id):
+        return self.queue.remove(job_id)
+
+    def queue_clear(self):
+        return self.queue.clear()
 
     def status(self):
-        return self.job.snapshot() if self.job else None
+        return self.queue.status()
 
     def cancel(self):
-        if self.job:
-            self.job.cancel()
+        """Stop the running job. Jobs waiting in line then go on."""
+        self.queue.cancel()
 
     def drive(self, path):
         return engine.drive_info(path)
@@ -526,6 +542,17 @@ def selftest():
             job = engine.Job(os.path.join(dst, "Box"), os.path.join(t, "a"), "move", "keep")
             job.run()
             assert job.state == "done" and os.path.isdir(os.path.join(t, "a", "Box (2)")), job.message
+            import time                                # the copy queue: two jobs, one after the other
+            q = jobqueue.JobQueue(lambda it: engine.Job(it["src"], it["dst"], it["mode"], it["clash"]))
+            for n in ("c1", "c2"):
+                os.makedirs(os.path.join(t, n))
+                q.add({"src": os.path.join(t, "a", "Box (2)"), "dst": os.path.join(t, n), "mode": "copy", "clash": "keep"})
+            end = time.time() + 30
+            while q.busy() and time.time() < end:
+                time.sleep(0.05)
+            assert not q.busy(), "the copy queue did not finish"
+            for n in ("c1", "c2"):
+                assert os.path.isfile(os.path.join(t, n, "Box (2)", "sub", "two.bin")), "queued copy " + n + " missing"
     except Exception as e:
         try:
             print("SELFTEST FAILED:", e)
