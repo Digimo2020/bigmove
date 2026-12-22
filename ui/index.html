@@ -290,11 +290,12 @@
      <div class="img-left">
       <h1 id="imgTitle">Image tool</h1>
       <p class="lead" id="imgLead">Open a picture, then crop it, make it smaller or change its type.</p>
-      <div class="img-open">
+      <div class="seg img-mode" id="imgMode" role="group" aria-label="What to convert"><button class="on" data-mode="one">One picture</button><button data-mode="folder">Whole folder</button></div>
+      <div class="img-open one-only">
        <button class="primary" id="imgOpen"><svg><use href="#i-image"/></svg>Open picture</button>
        <button class="btn" id="imgPaste" title="Use the picture that is on the clipboard"><svg><use href="#i-paste"/></svg>Paste</button>
       </div>
-      <fieldset class="img-steps" id="imgSteps" disabled>
+      <fieldset class="img-steps one-only" id="imgSteps" disabled>
        <div class="card img-step">
         <div class="step-head"><span class="step-no">1</span><h2>Crop</h2><span class="step-hint" id="cropHint">Drag on the picture</span><button class="link-btn" id="cropReset" hidden>Reset</button></div>
         <div class="pills" id="ratios" role="group" aria-label="Crop shape">
@@ -327,10 +328,38 @@
         <button class="btn" id="imgCopy" title="Copy the result, ready to paste"><svg><use href="#i-copy"/></svg>Copy</button>
        </div>
       </fieldset>
+      <div class="batch-only" id="batchLeft">
+       <div class="img-open b-open"><button class="primary" id="batchPick"><svg><use href="#i-folder"/></svg>Choose folder</button></div>
+       <fieldset class="img-steps" id="batchSteps" disabled>
+        <div class="card img-step">
+         <div class="step-head"><span class="step-no">1</span><h2>Size</h2></div>
+         <div class="seg" id="bSizeMode" role="group" aria-label="Size"><button class="on" data-m="keep">Keep original size</button><button data-m="fit">Same size</button></div>
+         <div class="size-body" id="bFit" hidden>
+          <label class="num"><input type="number" id="bW" min="1" max="16000" value="1920" inputmode="numeric" aria-label="Width in pixels"><span>wide</span></label>
+          <span class="b-times" aria-hidden="true">×</span>
+          <label class="num"><input type="number" id="bH" min="1" max="16000" value="1080" inputmode="numeric" aria-label="Height in pixels"><span>high</span></label>
+          <div class="pills" id="bPills"><button class="pill" data-w="1920" data-h="1080">1920 × 1080</button><button class="pill" data-w="1280" data-h="720">1280 × 720</button><button class="pill" data-w="800" data-h="800">800 × 800</button></div>
+          <label class="b-check"><input type="checkbox" id="bNoEnlarge" checked><span>Do not make small pictures bigger</span></label>
+         </div>
+         <p class="step-hint" id="bSizeHint">Every picture keeps its own size.</p>
+        </div>
+        <div class="card img-step">
+         <div class="step-head"><span class="step-no">2</span><h2>Save as</h2></div>
+         <div class="seg" id="bFmt" role="group" aria-label="Picture type"><button data-f="png">PNG</button><button data-f="jpg">JPG</button><button data-f="webp">WebP</button></div>
+         <div class="q-row" id="bQRow" hidden><label for="bQ">Quality</label><input type="range" id="bQ" min="40" max="100" value="90"><output id="bQVal">90</output></div>
+         <p class="step-hint" id="bFmtHint"></p>
+        </div>
+        <label class="b-check b-sub"><input type="checkbox" id="bSub" checked><span>Include pictures in sub-folders</span></label>
+        <p class="result-line" id="bResult">&nbsp;</p>
+        <div class="img-actions b-actions">
+         <button class="primary" id="batchGo">Convert all</button>
+        </div>
+       </fieldset>
+      </div>
      </div>
      <div class="img-right card">
       <p class="cap-note img-toast" id="imgNote" role="status" hidden></p>
-      <div class="img-stage" id="imgStage">
+      <div class="img-stage one-only" id="imgStage">
        <div class="img-empty" id="imgDrop"><svg><use href="#i-image"/></svg><strong>Drop a picture here</strong><span>or press Open picture, or Paste one you copied</span></div>
        <div class="img-wrap" id="imgWrap" hidden>
         <img id="imgPrev" alt="Your picture" draggable="false">
@@ -340,7 +369,32 @@
         </div>
        </div>
       </div>
-      <div class="img-info" id="imgInfo"></div>
+      <div class="img-info one-only" id="imgInfo"></div>
+      <div class="img-stage batch-only" id="batchStage">
+       <div class="img-empty" id="bEmpty"><svg><use href="#i-folder"/></svg><strong>Drop a folder here</strong><span>or press Choose folder. Every picture inside is converted into a new folder. Your originals are not touched.</span></div>
+       <div class="b-panel" id="bReady" hidden>
+        <svg class="b-icon"><use href="#i-folder"/></svg>
+        <h2 id="bName"></h2>
+        <p class="b-big" id="bCounts"></p>
+        <p class="b-small" id="bOther"></p>
+        <p class="b-plan" id="bPlan"></p>
+       </div>
+       <div class="b-panel" id="bRun" hidden>
+        <h2 id="bRunTitle">Converting…</h2>
+        <div class="bar" aria-hidden="true"><span id="bBar"></span></div>
+        <p class="b-big" id="bRunCount"></p>
+        <p class="b-small b-current" id="bCurrent"></p>
+        <button class="btn" id="bCancel">Stop</button>
+       </div>
+       <div class="b-panel" id="bDone" hidden>
+        <svg class="b-icon ok" id="bDoneIcon"><use href="#i-check"/></svg>
+        <h2 id="bDoneTitle"></h2>
+        <p class="b-big" id="bDoneLine"></p>
+        <p class="b-small" id="bDoneSizes"></p>
+        <ul class="b-problems" id="bProblems" hidden></ul>
+        <div class="b-done-actions"><button class="primary" id="bReveal">Show new folder</button><button class="btn" id="bAgain">Convert another folder</button></div>
+       </div>
+      </div>
      </div>
     </section>
   </main>

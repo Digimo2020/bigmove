@@ -117,13 +117,14 @@
     $("fromCard").classList.remove("drop-on");
     $("toCard").classList.remove("drop-on");
     $("imgStage").classList.remove("drop-on");
+    $("batchStage").classList.remove("drop-on");
   }
   function dropNote(text) { $("dropNote").textContent = text; $("dropNote").hidden = !text; }
   addEventListener("dragenter", (e) => {
     // files dragged in while another tool is open: go to Copy & Move, which takes them
     const tl = body.dataset.tool;
     if (carriesFiles(e) && tl !== "move" && tl !== "image" && body.dataset.view === "setup") setTool("move");
-    if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); }
+    if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); $("batchStage").classList.add("drop-on"); }
     if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
   addEventListener("dragleave", (e) => { if (carriesFiles(e) && --dragDepth <= 0) endDrag(); });
   addEventListener("dragover", (e) => {
@@ -1006,8 +1007,14 @@
   $("imgOpen").onclick = async () => imLoad(await api.image_open_dialog());
   $("imgPaste").onclick = async () => imLoad(await api.image_paste());
   function imgDropped(items) {
+    const folder = (items || []).find((i) => i.is_folder);
     const f = (items || []).find((i) => !i.is_folder);
-    if (!f) { imNote("Drop a picture file here (not a folder).", true); return; }
+    if (bt.running) { imNote("Wait until the folder is finished, or press Stop.", true); return; }
+    if (body.dataset.imgmode === "folder") {
+      if (folder) { batchLook(folder.path); return; }
+      if (f) setImgMode("one"); else return;          // a picture file: open it as one picture
+    } else if (folder && !f) { setImgMode("folder"); batchLook(folder.path); return; }
+    if (!f) { imNote("Drop a picture file or a folder here.", true); return; }
     api.image_open(f.path).then(imLoad);
   }
   addEventListener("keydown", (e) => {
@@ -1029,6 +1036,151 @@
     const r = await api.image_copy(imOpts());
     if (r.error) imNote("Could not copy: " + r.error, true); else imNote(`Copied (${r.width} × ${r.height}). Paste it with Ctrl+V.`);
   };
+
+  // ---------- Image tool: whole folder ----------
+  const bt = { folder: null, mode: "keep", fmt: localStorage.getItem("bm-batch-fmt") || "jpg", running: false, timer: null, last: null };
+  function setImgMode(m) {
+    if (bt.running && m !== "folder") { imNote("Wait until the folder is finished, or press Stop.", true); return; }
+    body.dataset.imgmode = m;
+    for (const b of $("imgMode").children) b.classList.toggle("on", b.dataset.mode === m);
+    $("imgLead").textContent = m === "folder"
+      ? "Pick a folder. Every picture inside is converted into a new folder. Your originals are not touched."
+      : "Open a picture, then crop it, make it smaller or change its type.";
+    if (m === "one") requestAnimationFrame(imFit);
+  }
+  $("imgMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setImgMode(b.dataset.mode); });
+  const bOpts = () => ({
+    format: bt.fmt, quality: +$("bQ").value, subfolders: $("bSub").checked,
+    size: bt.mode === "fit" ? { mode: "fit", w: +$("bW").value || null, h: +$("bH").value || null, no_enlarge: $("bNoEnlarge").checked } : { mode: "keep" },
+  });
+  function bShow(which) {
+    for (const id of ["bEmpty", "bReady", "bRun", "bDone"]) $(id).hidden = id !== which;
+  }
+  const pl = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  function bPlanText() {
+    const o = bOpts(), name = { png: "PNG", jpg: "JPG", webp: "WebP" }[o.format];
+    const box = o.size.w && o.size.h ? `fitted inside <b>${o.size.w} × ${o.size.h}</b>`
+      : o.size.w ? `made <b>at most ${o.size.w} wide</b>` : `made <b>at most ${o.size.h} high</b>`;
+    const size = o.size.mode === "fit"
+      ? `Each picture is ${box}. The shape is kept, nothing is stretched${o.size.no_enlarge ? ", and small pictures stay small" : ""}.`
+      : "Each picture keeps its own size.";
+    return `All are saved as <b>${name}</b> in a new folder called <b>${esc(bt.folder.name)}-converted</b>, next to this one. ${size}`;
+  }
+  function bRefresh() {
+    const f = bt.folder, ok = !!f && f.pictures > 0 && !bt.running;
+    $("batchSteps").disabled = !f || bt.running;
+    $("batchGo").disabled = !ok;
+    $("batchPick").disabled = bt.running;
+    for (const b of $("imgMode").children) b.disabled = bt.running;
+    $("bSizeHint").textContent = bt.mode === "fit" ? "Every picture fits inside the box. The shape is always kept." : "Every picture keeps its own size.";
+    $("bFit").hidden = bt.mode !== "fit";
+    for (const b of $("bSizeMode").children) b.classList.toggle("on", b.dataset.m === bt.mode);
+    for (const b of $("bFmt").children) b.classList.toggle("on", b.dataset.f === bt.fmt);
+    $("bQRow").hidden = bt.fmt === "png";
+    $("bFmtHint").textContent = FMT_HINT[bt.fmt];
+    $("bResult").innerHTML = f
+      ? (f.pictures ? `<b>${pl(f.pictures, "picture", "pictures")}</b> will be converted` : `<span class="bad-text">No pictures in this folder.</span>`)
+      : "&nbsp;";
+    if (f && !bt.running && !$("bReady").hidden) $("bPlan").innerHTML = bPlanText();
+  }
+  function batchShowFolder(r) {
+    bt.folder = r;
+    body.dataset.bfolder = "1";
+    $("bName").textContent = r.name; $("bName").title = r.path;
+    $("bCounts").textContent = r.pictures
+      ? `${pl(r.pictures, "picture", "pictures")} · ${r.bytes_text}`
+      : "No pictures found";
+    const bits = [];
+    if (r.folders) bits.push(pl(r.folders, "sub-folder", "sub-folders"));
+    if (r.other) bits.push(`${pl(r.other, "other file", "other files")} will be skipped`);
+    $("bOther").textContent = bits.join(" · ");
+    bShow("bReady");
+    $("bPlan").innerHTML = r.pictures ? bPlanText() : "Pick another folder, or tick “Include pictures in sub-folders”.";
+    bRefresh();
+  }
+  async function batchLook(path) {
+    if (bt.running) return;
+    const r = await api.batch_folder(path, $("bSub").checked);
+    if (!r) return;
+    if (r.error) { imNote(r.error, true); return; }
+    imNote("");
+    batchShowFolder(r);
+  }
+  $("batchPick").onclick = async () => {
+    if (bt.running) return;
+    const r = await api.batch_pick($("bSub").checked);
+    if (!r) return;
+    if (r.error) { imNote(r.error, true); return; }
+    imNote("");
+    batchShowFolder(r);
+  };
+  $("bSizeMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { bt.mode = b.dataset.m; bRefresh(); } });
+  $("bPills").addEventListener("click", (e) => { const b = e.target.closest(".pill"); if (b) { $("bW").value = b.dataset.w; $("bH").value = b.dataset.h; bRefresh(); } });
+  for (const id of ["bW", "bH", "bNoEnlarge"]) $(id).addEventListener("input", bRefresh);
+  $("bFmt").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { bt.fmt = b.dataset.f; localStorage.setItem("bm-batch-fmt", bt.fmt); bRefresh(); } });
+  $("bQ").addEventListener("input", () => { $("bQVal").textContent = $("bQ").value; });
+  $("bSub").addEventListener("change", () => { if (bt.folder && !bt.running) batchLook(bt.folder.path); });
+
+  async function batchStart() {
+    if (bt.running || !bt.folder) return;
+    const o = bOpts();
+    if (o.size.mode === "fit" && !o.size.w && !o.size.h) { imNote("Type a width, a height, or both.", true); return; }
+    const r = await api.batch_start(bt.folder.path, o);
+    if (r.error) { imNote(r.error, true); return; }
+    imNote("");
+    bt.running = true; bt.last = null;
+    $("bRunTitle").textContent = "Converting…";
+    $("bBar").style.width = "0%";
+    $("bRunCount").textContent = `0 of ${r.total.toLocaleString()}`;
+    $("bCurrent").textContent = "";
+    $("bCancel").disabled = false; $("bCancel").textContent = "Stop";
+    bShow("bRun"); bRefresh();
+    bPoll();
+  }
+  $("batchGo").onclick = batchStart;
+  function bPoll() {
+    clearTimeout(bt.timer);
+    bt.timer = setTimeout(async () => {
+      let s;
+      try { s = await api.batch_status(); } catch (e) { bPoll(); return; }
+      bt.last = s;
+      if (s.state === "running") {
+        $("bBar").style.width = (s.percent || 0) + "%";
+        $("bRunCount").textContent = `${s.done.toLocaleString()} of ${s.total.toLocaleString()}`;
+        $("bCurrent").textContent = s.current || "";
+        bPoll();
+      } else {
+        batchFinished(s);
+      }
+    }, 250);
+  }
+  $("bCancel").onclick = () => { $("bCancel").disabled = true; $("bCancel").textContent = "Stopping…"; api.batch_cancel(); };
+  function batchFinished(s) {
+    bt.running = false;
+    const stopped = s.state === "cancelled", failedAll = s.state === "failed" || (s.ok === 0 && s.done > 0);
+    $("bDoneTitle").textContent = stopped ? "Stopped" : failedAll ? "Nothing was converted" : "All done";
+    const icon = $("bDoneIcon");
+    icon.classList.toggle("warn", stopped || failedAll);
+    icon.firstElementChild.setAttribute("href", stopped || failedAll ? "#i-x" : "#i-check");
+    let line = `${pl(s.ok, "picture", "pictures")} converted`;
+    if (s.failed) line += ` · ${s.failed.toLocaleString()} could not be read`;
+    if (stopped) line += ` · ${(s.total - s.done).toLocaleString()} not done`;
+    $("bDoneLine").textContent = s.message ? s.message : line;
+    $("bDoneSizes").textContent = s.ok ? `${s.bytes_in_text} → ${s.bytes_out_text} · ${s.elapsed_text}` : "";
+    const list = $("bProblems");
+    list.hidden = !s.problems.length;
+    list.innerHTML = s.problems.map((p) => `<li><b>${esc(p.name)}</b> — ${esc(p.error)}</li>`).join("") +
+      (s.problems_more ? `<li>…and ${s.problems_more.toLocaleString()} more</li>` : "");
+    $("bReveal").hidden = !s.out_folder;
+    bShow("bDone"); bRefresh();
+  }
+  $("bReveal").onclick = () => { if (bt.last && bt.last.out_folder) api.batch_reveal(bt.last.out_folder); };
+  $("bAgain").onclick = () => {
+    if (bt.folder) batchShowFolder(bt.folder); else bShow("bEmpty");
+    bRefresh();
+  };
+  bRefresh();
+  setImgMode("one");
 
   // Drag the line between tools and gallery. Limits: tools 300-600 px, gallery at least 320 px.
   function setCapLeft(w, save) {

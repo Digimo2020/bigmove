@@ -47,6 +47,29 @@ window.BigMoveDemo = function () {
     image_save: async (o) => ({ path: "C:/Users/me/Pictures/holiday-edited." + o.format, name: "holiday-edited." + o.format, width: 1000, height: 667, bytes_text: "212 KB", next_to_original: true }),
     image_copy: async () => ({ ok: true, width: 1000, height: 667 }),
     image_reveal: async () => {},
+    batch_pick: async (sub) => demoFolder(sub),
+    batch_folder: async (path, sub) => demoFolder(sub),
+    batch_start: async (folder, o) => {
+      const total = 148;
+      window.__batch = { t0: Date.now(), total, o, cancel: false, freeze: null };
+      return { ok: true, total, other: 6, out_folder: "C:\\Users\\me\\Pictures\\Holiday-converted" };
+    },
+    batch_status: async () => {
+      const b = window.__batch;
+      if (!b) return { state: "idle" };
+      let done = b.freeze !== null ? b.freeze : Math.min(b.total, Math.floor((Date.now() - b.t0) / 60));
+      if (b.cancel) done = Math.min(done, b.stopAt || done), b.stopAt = done;
+      const failed = done >= 60 ? 2 : 0, ok = done - failed;
+      const st = { total: b.total, done, ok, failed, other: 6, current: done < b.total ? "Wedding/Day 2/IMG_" + (4100 + done) + ".HEIC.jpg" : "", out_folder: "C:\\Users\\me\\Pictures\\Holiday-converted",
+        bytes_in: ok * 4.1 * 1048576, bytes_out: ok * 0.9 * 1048576, elapsed: done * 0.06,
+        problems: failed ? [{ name: "Wedding/Day 1/IMG_4161.jpg", error: "This is not a picture Pillow can read." }, { name: "scans/old.tif", error: "image file is truncated (12 bytes not processed)" }] : [], problems_more: 0 };
+      st.bytes_in_text = (st.bytes_in / 1048576 / 1024).toFixed(2) + " GB"; st.bytes_out_text = Math.round(st.bytes_out / 1048576) + " MB"; st.elapsed_text = Math.round(st.elapsed) + " s";
+      st.state = b.cancel ? "cancelled" : done >= b.total ? "done" : "running";
+      st.percent = Math.floor(100 * done / b.total);
+      return st;
+    },
+    batch_cancel: async () => { if (window.__batch) window.__batch.cancel = true; },
+    batch_reveal: async () => {},
     capture_info: async () => {
       const shade = (h) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><rect width='320' height='200' fill='hsl(${h},35%,92%)'/><rect x='18' y='18' width='120' height='12' rx='6' fill='hsl(${h},40%,70%)'/><rect x='18' y='44' width='284' height='120' rx='10' fill='hsl(${h},45%,82%)'/></svg>`);
       const recent = window.__demoShots || (window.__demoShots = [170, 210, 30, 280, 120].map((h, i) => ({ path: `C:/Users/me/Pictures/Digimo Toolbox Captures/Capture 2026-12-22 1${4 - Math.floor(i / 2)}-${String(50 - i * 7).padStart(2, "0")}-0${i}.png`, name: `Capture 2026-12-22 1${4 - Math.floor(i / 2)}-${String(50 - i * 7).padStart(2, "0")}-0${i}.png`, thumb: shade(h) })));
@@ -116,6 +139,10 @@ window.BigMoveDemo = function () {
 
 
 /* A pretend photo for the Image tool preview. */
+function demoFolder(sub) {
+  const on = sub !== false;
+  return { path: "C:\\Users\\me\\Pictures\\Holiday", name: "Holiday", pictures: on ? 148 : 42, other: on ? 6 : 1, folders: on ? 7 : 0, bytes: on ? 612 * 1048576 : 190 * 1048576, bytes_text: on ? "612 MB" : "190 MB" };
+}
 function demoPicture(pasted) {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='800'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#3b7bd8'/><stop offset='1' stop-color='#f6c27a'/></linearGradient></defs><rect width='1200' height='800' fill='url(#s)'/><circle cx='880' cy='250' r='80' fill='#fff4c9'/><path d='M0 560 L260 340 L470 520 L700 290 L1000 560 L1200 430 L1200 800 L0 800Z' fill='#2e4a66'/><path d='M0 650 Q300 560 600 650 T1200 620 L1200 800 L0 800Z' fill='#1f6d5e'/></svg>`;
   return { name: pasted ? "Pasted image 2026-12-22 15-04-11" : "holiday.jpg", width: 4000, height: 2667, format: pasted ? "PNG" : "JPEG", bytes: 3355443, bytes_text: "3.2 MB", has_alpha: false, path: pasted ? null : "C:/Users/me/Pictures/holiday.jpg", pasted: !!pasted, preview: "data:image/svg+xml," + encodeURIComponent(svg) };
@@ -140,6 +167,21 @@ window.addEventListener("load", () => {
   (async () => {
     const tab = document.querySelector(`.tab[data-tool="${q.get("tool") || "move"}"]`);
     if (tab) tab.click();
+    if (shot === "batch") {                          // the whole-folder convert
+      await wait(300);
+      document.querySelector('#imgMode [data-mode="folder"]').click();
+      const step = q.get("step") || "empty";
+      if (step === "empty") return;
+      $("batchPick").click(); await wait(400);
+      if (q.get("fmt")) document.querySelector('#bFmt [data-f="' + q.get("fmt") + '"]').click();
+      if (q.get("size") === "fit") document.querySelector('#bSizeMode [data-m="fit"]').click();
+      if (step === "ready") return;
+      $("batchGo").click(); await wait(300);
+      if (step === "run") { window.__batch.freeze = 71; await wait(600); return; }
+      if (step === "done") { window.__batch.freeze = 148; await wait(700); return; }
+      if (step === "stopped") { window.__batch.freeze = 83; await wait(500); $("bCancel").click(); await wait(800); return; }
+      return;
+    }
     if (shot === "image") {
       await wait(300);
       if (q.get("open")) {

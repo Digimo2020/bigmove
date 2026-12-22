@@ -648,3 +648,43 @@ body[data-img="1"] .view-image h1 { margin-bottom: 8px; }
 #runStrip:not([hidden]) + #queueBox:not([hidden]) { margin-top: -6px; }
 #queueBox { margin-bottom: 18px; }
 .queue-box { text-align: left; }
+
+/* ---------- Image tool: whole folder ---------- */
+.img-mode { margin: 0 0 10px; }
+.batch-only { display: none; }
+body[data-imgmode="folder"] .one-only { display: none; }
+body[data-imgmode="folder"] #batchLeft { display: block; }
+body[data-imgmode="folder"] #batchStage { display: grid; }
+body[data-imgmode="folder"] .view-image .lead { display: block; }
+body[data-imgmode="folder"][data-bfolder="1"] .view-image .lead { display: none; }
+body[data-imgmode="folder"][data-bfolder="1"] .view-image h1 { margin-bottom: 8px; }
+.b-open { grid-template-columns: 1fr; }
+.b-times { color: var(--muted); font-size: 16px; }
+.b-check { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 14px; color: var(--text); cursor: pointer; }
+.b-check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }
+.b-sub { padding: 0 4px; }
+.b-actions { grid-template-columns: 1fr; }
+#batchStage { padding: 18px; text-align: center; }
+#batchStage.drop-on { outline-color: var(--accent); background: var(--accent-soft); }
+.b-panel { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 440px; }
+.b-panel[hidden] { display: none; }
+.b-panel h2 { margin: 0; font-size: 22px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-icon { width: 54px; height: 54px; stroke-width: 1.4; color: var(--accent); opacity: .85; }
+.b-icon.ok { opacity: 1; }
+.b-icon.warn { color: var(--bad); }
+.b-big { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.b-small { margin: 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.b-plan { margin: 6px 0 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+.b-plan b { color: var(--text); }
+.b-current { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 20px; }
+#bRun .bar { width: 100%; height: 10px; margin-top: 6px; }
+#bRun .btn { margin-top: 8px; min-width: 120px; }
+.b-problems { list-style: none; margin: 6px 0 0; padding: 8px 10px; width: 100%; max-height: 150px; overflow-y: auto; border-radius: 10px; background: var(--bad-soft); text-align: left; font-size: 13px; }
+.b-problems[hidden] { display: none; }
+.b-problems li { padding: 2px 0; overflow-wrap: anywhere; }
+.b-problems b { font-weight: 600; }
+.b-done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+.b-done-actions .primary, .b-done-actions .btn { min-height: 44px; padding: 0 18px; }
+@media (max-width: 900px) {
+  #batchStage { min-height: 300px; }
+}

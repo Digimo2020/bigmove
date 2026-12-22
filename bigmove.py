@@ -13,12 +13,13 @@ import webview
 import capture
 import colors
 import engine
+import imagebatch
 import imagetool
 import jobqueue
 import settings
 import tray
 
-VERSION = "1.1.1"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.2"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -39,6 +40,7 @@ class Api:
         self._img = None                     # the picture open in the Image tool
         self._img_path = None                # its file, or None when it came from the clipboard
         self._img_stem = "picture"
+        self.batch = imagebatch.Batch()      # the folder convert of the Image tool
 
     def _dialog(self, kind):
         result = self._window.create_file_dialog(kind)
@@ -462,6 +464,58 @@ class Api:
         else:
             subprocess.Popen(["xdg-open", os.path.dirname(path)])
 
+    # ---------- image tool: a whole folder ----------
+    def _batch_folder_info(self, folder, subfolders=True):
+        found = imagebatch.scan(folder, bool(subfolders))
+        return {"path": folder, "name": os.path.basename(os.path.normpath(folder)) or folder,
+                "pictures": len(found["pictures"]), "other": found["other"], "folders": found["folders"],
+                "bytes": found["bytes"], "bytes_text": imagetool.human_size(found["bytes"])}
+
+    def batch_pick(self, subfolders=True):
+        """Choose the folder whose pictures will all be converted."""
+        result = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+        if not result:
+            return None
+        return self.batch_folder(result[0] if isinstance(result, (list, tuple)) else result, subfolders)
+
+    def batch_folder(self, path, subfolders=True):
+        """Look inside a folder (picked, or dropped on the window): how many pictures are in it."""
+        try:
+            if not path or not os.path.isdir(path):
+                return {"error": "That is not a folder."}
+            return self._batch_folder_info(path, subfolders)
+        except Exception as e:
+            return {"error": "Could not look inside the folder: %s" % e}
+
+    def batch_start(self, folder, opts):
+        """Convert every picture in the folder into a NEW folder next to it."""
+        try:
+            fallback = os.path.join(capture.pictures_folder(), "Digimo Toolbox Images")
+            info = self.batch.start(folder, opts, fallback_parent=fallback)
+            return {"ok": True, **info}
+        except ValueError as e:
+            return {"error": str(e)}
+        except Exception as e:
+            return {"error": "Could not start: %s" % e}
+
+    def batch_status(self):
+        st = self.batch.status()
+        if "bytes_in" in st:
+            st["bytes_in_text"] = imagetool.human_size(st["bytes_in"])
+            st["bytes_out_text"] = imagetool.human_size(st["bytes_out"])
+            secs = int(round(st.get("elapsed", 0)))
+            st["elapsed_text"] = "%d s" % secs if secs < 60 else "%d min %d s" % (secs // 60, secs % 60)
+        return st
+
+    def batch_cancel(self):
+        self.batch.cancel()
+
+    def batch_reveal(self, folder):
+        """Show the new folder in Explorer / Finder."""
+        if not folder or not os.path.isdir(folder):
+            return
+        self._open(folder)
+
     def set_capture_notes(self, on):
         settings.save({"capture_notes": bool(on)})
         return bool(on)
@@ -526,6 +580,16 @@ def selftest():
             assert out.size == (20, 20), "image tool resize broke"
             for kind in ("png", "jpg", "webp"):
                 assert len(imagetool.encode(out, kind, 80)) > 0, "image tool cannot write " + kind
+            import imagebatch                          # folder convert: one picture in, one new folder out
+            pics = os.path.join(t, "pics")
+            os.makedirs(pics)
+            pic.save(os.path.join(pics, "one.png"))
+            runner = imagebatch.Batch()
+            made = runner.start(pics, {"format": "webp", "size": {"mode": "fit", "w": 40, "h": 40}})
+            runner.wait(30)
+            assert runner.status()["ok"] == 1, "folder convert failed"
+            with Image.open(os.path.join(made["out_folder"], "one.webp")) as back:
+                assert back.size == (40, 20), "folder convert did not keep the ratio"
             assert "capture_folder" in settings.DEFAULTS, "settings are not packed"
             src, dst = os.path.join(t, "a", "Box"), os.path.join(t, "b")
             os.makedirs(os.path.join(src, "sub"))
