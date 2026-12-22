@@ -105,7 +105,7 @@
   // After a drop with no destination yet, the folder chooser opens by itself.
   let dropZone = "src", dragDepth = 0;
   const carriesFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
-  const inSetup = () => body.dataset.view === "setup";
+  const inSetup = () => body.dataset.view === "setup" && body.dataset.tool === "move";
   function markZone(zone) {
     dropZone = zone;
     $("fromCard").classList.toggle("drop-on", zone === "src");
@@ -116,19 +116,26 @@
     body.classList.remove("dragging");
     $("fromCard").classList.remove("drop-on");
     $("toCard").classList.remove("drop-on");
+    $("imgStage").classList.remove("drop-on");
   }
   function dropNote(text) { $("dropNote").textContent = text; $("dropNote").hidden = !text; }
-  addEventListener("dragenter", (e) => { if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
+  addEventListener("dragenter", (e) => {
+    // files dragged in while another tool is open: go to Copy & Move, which takes them
+    const tl = body.dataset.tool;
+    if (carriesFiles(e) && tl !== "move" && tl !== "image" && body.dataset.view === "setup") setTool("move");
+    if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); }
+    if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
   addEventListener("dragleave", (e) => { if (carriesFiles(e) && --dragDepth <= 0) endDrag(); });
   addEventListener("dragover", (e) => {
     if (!carriesFiles(e)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = inSetup() ? "copy" : "none";
+    e.dataTransfer.dropEffect = (inSetup() || body.dataset.tool === "image") ? "copy" : "none";
     if (inSetup()) markZone(e.target.closest && e.target.closest("#toCard") ? "dst" : "src");
   });
   addEventListener("drop", (e) => { e.preventDefault(); const z = dropZone; endDrag(); dropZone = z; });
 
   window.bmDropped = async (items) => {
+    if (body.dataset.tool === "image") { imgDropped(items); return; }
     const zone = dropZone;
     dropZone = "src";
     if (!inSetup() || !items || !items.length) return;
@@ -416,8 +423,517 @@
     body.dataset.view = "setup";
   };
 
+  // ---------- tools: tabs on top + the Apps list ----------
+  // Add a new tool here (and its <section class="view view-ID">): the first MAX_TABS get
+  // a tab, every tool is in the Apps list.
+  const TOOLS = [
+    { id: "move", name: "Copy & Move", icon: "#i-move", desc: "Copy or move big files and folders safely." },
+    { id: "capture", name: "Screen capture", icon: "#i-camera", desc: "Full screen or a box you drag. Saved and copied." },
+    { id: "color", name: "Color picker", icon: "#i-pipette", desc: "Pick any color on screen. Codes, matches, saved colors." },
+    { id: "image", name: "Image tool", icon: "#i-image", desc: "Crop, resize, or change a picture to JPG, PNG or WebP." },
+  ];
+  const MAX_TABS = 4;
+
+  function setTool(id, focus) {
+    if (!TOOLS.some((t) => t.id === id)) id = TOOLS[0].id;
+    body.dataset.tool = id;
+    localStorage.setItem("bm-tool", id);
+    document.querySelectorAll(".tab").forEach((b) => {
+      const on = b.dataset.tool === id;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    });
+    document.querySelectorAll(".app-item[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === id));
+    if (id === "capture") capRefresh();
+    if (id === "color") colRefresh();
+    if (id === "image") requestAnimationFrame(imFit);
+    if (id === "move") requestAnimationFrame(drawChart);
+  }
+
+  $("tabs").innerHTML = TOOLS.slice(0, MAX_TABS).map((t) =>
+    `<button class="tab" role="tab" data-tool="${t.id}" aria-selected="false" title="${esc(t.desc)}">` +
+    `<svg><use href="${t.icon}"/></svg><span>${esc(t.name)}</span></button>`).join("");
+  $("tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) setTool(b.dataset.tool); });
+  $("tabs").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const tabs = [...document.querySelectorAll(".tab")], i = tabs.findIndex((b) => b.dataset.tool === body.dataset.tool);
+    const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+    setTool(next.dataset.tool, true);
+  });
+
+  $("appsMenu").innerHTML = `<h3>Apps</h3>` + TOOLS.map((t) =>
+    `<button class="app-item" role="menuitem" data-tool="${t.id}"><span class="app-ico"><svg><use href="${t.icon}"/></svg></span>` +
+    `<span><strong>${esc(t.name)}</strong><small>${esc(t.desc)}</small></span></button>`).join("") +
+    `<div class="app-item soon" role="menuitem" aria-disabled="true"><span class="app-ico"><svg><use href="#i-plus"/></svg></span>` +
+    `<span><strong>More tools</strong><small>New tools will appear here.</small></span></div>`;
+  function setMenu(open) {
+    $("appsMenu").hidden = !open;
+    $("appsBtn").setAttribute("aria-expanded", String(open));
+    if (open) ($("appsMenu").querySelector(".app-item.on") || $("appsMenu").querySelector(".app-item")).focus();
+  }
+  $("appsBtn").onclick = (e) => { e.stopPropagation(); setMenu($("appsMenu").hidden); };
+  $("appsMenu").addEventListener("click", (e) => {
+    const b = e.target.closest(".app-item[data-tool]");
+    if (b) { setTool(b.dataset.tool); setMenu(false); }
+    e.stopPropagation();
+  });
+  addEventListener("click", () => setMenu(false));
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("appsMenu").hidden) { setMenu(false); $("appsBtn").focus(); } });
+
+  // ---------- Screen capture tool ----------
+  let capBusy = false;
+  function capNote(text, bad) {
+    const n = $("capNote");
+    n.hidden = !text;
+    n.textContent = text || "";
+    n.classList.toggle("bad", !!bad);
+  }
+  async function capRefresh(newPath) {
+    if (!api || !api.capture_info) return;
+    const i = await api.capture_info();
+    $("capFolder").textContent = "\u200E" + i.folder;
+    $("capFolder").title = i.folder;
+    $("capClip").checked = !!i.clipboard;
+    $("capNotes").checked = i.notes !== false;
+    $("notesRow").hidden = !i.area || i.notesOk === false;
+    $("startupRow").hidden = i.startup === null || i.startup === undefined;
+    $("startupSw").checked = !!i.startup;
+    $("shotArea").hidden = !i.area;
+    $("recentCount").textContent = i.recent.length ? plural(i.recent.length, "picture") + " · newest first" : "";
+    $("recent").innerHTML = i.recent.map((r) =>
+      `<button class="pic${r.path === newPath ? " new" : ""}" data-path="${esc(r.path)}" title="Open ${esc(r.name)}">` +
+      `<span class="pic-img" style="background-image:url('${r.thumb || ""}')"></span>` +
+      `<span class="pic-name">${esc(r.name.replace(/\.png$/i, ""))}</span></button>`).join("")
+      || `<p class="empty">Your pictures will show here.</p>`;
+  }
+  async function shoot(kind) {
+    if (capBusy) return;
+    capBusy = true;
+    $("shotFull").disabled = $("shotArea").disabled = true;
+    capNote(kind === "area" ? "Drag a box over the part you want…" : "Taking the picture…");
+    try {
+      const r = await api.capture_now(kind);
+      if (r.cancelled) capNote("Cancelled. Nothing was saved.");
+      else if (!r.path) capNote("Could not take the picture: " + (r.error || "unknown problem"), true);
+      else {
+        const name = r.path.split(/[\\/]/).pop();
+        const size = r.width ? ` (${r.width} × ${r.height})` : "";
+        capNote(r.copied ? `Saved ${name}${size} and copied. Paste it with Ctrl+V.`
+          : `Saved ${name}${size}.` + (r.error ? " Not copied: " + r.error : ""), !!r.error);
+        await capRefresh(r.path);
+      }
+    } finally {
+      capBusy = false;
+      $("shotFull").disabled = $("shotArea").disabled = false;
+    }
+  }
+  // A picture taken from the tray: show it in the gallery straight away
+  window.bmCaptured = (path) => { if (body.dataset.tool === "capture" && !capBusy) capRefresh(path); };
+  $("shotFull").onclick = () => shoot("full");
+  $("shotArea").onclick = () => shoot("area");
+  $("capOpen").onclick = () => api.capture_open_folder();
+  $("capChange").onclick = async () => { if (await api.capture_pick_folder()) capRefresh(); };
+  $("capClip").onchange = (e) => api.set_capture_clipboard(e.target.checked);
+  $("capNotes").onchange = (e) => api.set_capture_notes(e.target.checked);
+  $("startupSw").onchange = (e) => api.set_startup(e.target.checked);
+  // ---------- Color picker tool ----------
+  const col = { now: null, saved: [], recent: [], busy: false, timer: null };
+  const hexOk = (h) => /^#[0-9A-F]{6}$/i.test(h);
+  function colNote(text, bad) {
+    const n = $("colNote");
+    const show = (on) => { n.hidden = !on; $("colLead").hidden = on; };
+    n.textContent = text || ""; n.classList.toggle("bad", !!bad); show(!!text);
+    clearTimeout(col.timer);
+    if (text && !bad) col.timer = setTimeout(() => show(false), 5000);
+  }
+  const chip = (hex) => `<button class="chip${col.now && col.now.hex === hex ? " on" : ""}" data-hex="${hex}" style="background:${hex}" title="${hex}" aria-label="${hex}"></button>`;
+  function paintLists() {
+    $("savedChips").innerHTML = col.saved.map(chip).join("") || `<p class="empty">Press Save to keep a color here.</p>`;
+    $("savedCount").textContent = col.saved.length ? plural(col.saved.length, "color") : "";
+    $("recentChips").innerHTML = col.recent.map(chip).join("") || `<p class="empty">Your last picks will show here.</p>`;
+    $("recentClear").hidden = !col.recent.length;
+    const on = !!col.now && col.saved.includes(col.now.hex);
+    $("colSave").classList.toggle("on", on);
+    $("colSave").disabled = !col.now;
+    $("colSaveText").textContent = on ? "Saved" : "Save";
+  }
+  function showColor(d) {
+    col.now = d;
+    const sw = $("swatch");
+    sw.style.background = d.hex;
+    sw.style.color = d.text_color;
+    $("swatchName").textContent = (d.name_exact ? "" : "Like ") + d.name;
+    $("swatchHex").textContent = d.hex;
+    $("colType").classList.remove("bad");
+    $("formats").innerHTML = d.formats.map((f) =>
+      `<li><button class="fmt" data-copy="${esc(f.value)}" title="Click to copy"><b>${f.label}</b><span>${esc(f.value)}</span><svg><use href="#i-copy"/></svg></button></li>`).join("");
+    const cc = (label, ratio, bg, fg) => {
+      const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "Big text only" : "Poor";
+      return `<div class="cc" style="background:${bg};color:${fg}"><span>${label}</span><span><b>${ratio.toFixed(1)}</b> <small>${grade}</small></span></div>`;
+    };
+    $("contrast").innerHTML = cc("On white", d.contrast_white, "#FFFFFF", d.hex) + cc("On black", d.contrast_black, "#000000", d.hex);
+    const names = { complementary: "Opposite", analogous: "Next to it", triadic: "Three-way", split: "Split opposite", shades: "Light to dark" };
+    const ink = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? "#000" : "#fff"; };
+    $("matches").innerHTML = Object.entries(d.matches).map(([k, list]) =>
+      `<div class="match-row"><span>${names[k]}</span><div class="strip">` +
+      list.map((h) => `<button data-hex="${h}" style="background:${h};--ink:${ink(h)}" title="${h}" aria-label="${h}"></button>`).join("") + `</div></div>`).join("");
+    paintLists();
+  }
+  async function useColor(text) {
+    const d = await api.color_describe(text);
+    if (d) showColor(d);
+    return d;
+  }
+  async function colRefresh() {
+    if (!api || !api.color_info) return;
+    const i = await api.color_info();
+    col.saved = i.saved; col.recent = i.recent;
+    $("colCopy").checked = !!i.copy;
+    $("colPick").hidden = !i.area;
+    if (!col.now && col.recent.length) await useColor(col.recent[0]);
+    else paintLists();
+  }
+  function copyNote(d, copied) {
+    colNote(copied ? `Picked ${d.hex} (${d.name}) and copied. Paste it with Ctrl+V.` : `Picked ${d.hex} (${d.name}).`);
+  }
+  $("colPick").onclick = async () => {
+    if (col.busy) return;
+    col.busy = true; $("colPick").disabled = true;
+    colNote("Click the color you want. Esc cancels.");
+    try {
+      const d = await api.color_pick();
+      if (d.cancelled) colNote("Cancelled.");
+      else if (d.error) colNote(d.error, true);
+      else { showColor(d); copyNote(d, d.copied); await colRefresh(); }
+    } finally { col.busy = false; $("colPick").disabled = false; }
+  };
+  window.bmColorPicked = async (d) => { showColor(d); await colRefresh(); if (body.dataset.tool === "color") copyNote(d, d.copied); };
+  $("colType").addEventListener("input", async (e) => {
+    const v = e.target.value.trim();
+    if (!v) { e.target.classList.remove("bad"); return; }
+    const d = await api.color_describe(v);
+    e.target.classList.toggle("bad", !d && v.length > 2);
+    if (d) showColor(d);
+  });
+  $("colType").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+  $("colSave").onclick = async () => {
+    if (!col.now) return;
+    const on = !col.saved.includes(col.now.hex);
+    col.saved = await api.color_save(col.now.hex, on);
+    paintLists();
+  };
+  $("colCopy").onchange = (e) => api.set_color_copy(e.target.checked);
+  $("recentClear").onclick = async () => { col.recent = await api.color_clear_recent(); paintLists(); };
+  async function copyValue(text, el) {
+    const err = await api.color_copy_text(text);
+    if (err) { colNote("Could not copy: " + err, true); return; }
+    el.classList.add("done");
+    colNote("Copied " + text);
+    setTimeout(() => el.classList.remove("done"), 1200);
+  }
+  $("formats").addEventListener("click", (e) => { const b = e.target.closest(".fmt"); if (b) copyValue(b.dataset.copy, b); });
+  $("swatch").onclick = () => { if (col.now) copyValue(col.now.hex, $("swatch")); };
+  for (const id of ["matches", "savedChips", "recentChips"]) {
+    $(id).addEventListener("click", (e) => { const b = e.target.closest("[data-hex]"); if (b) useColor(b.dataset.hex); });
+  }
+
+  // ---------- Image tool ----------
+  const im = { loaded: false, W: 0, H: 0, sc: 1, hasAlpha: false, srcBytes: "", crop: null, ratio: null,
+               mode: "same", fmt: localStorage.getItem("bm-img-fmt") || "jpg", lock: true, drag: null,
+               run: 0, timer: null, noteTimer: null, est: "", busy: false };
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  function imNote(text, bad, revealPath) {
+    const n = $("imgNote");
+    n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad);
+    if (text && revealPath) {
+      const b = document.createElement("button");
+      b.className = "link-btn"; b.textContent = "Show in folder"; b.onclick = () => api.image_reveal(revealPath);
+      n.append(b);
+    }
+    clearTimeout(im.noteTimer);
+    if (text && !bad) im.noteTimer = setTimeout(() => { n.hidden = true; }, revealPath ? 14000 : 6000);
+  }
+  function imLoad(r) {
+    if (!r) return;
+    if (r.error) { imNote(r.error, true); return; }
+    Object.assign(im, { loaded: true, W: r.width, H: r.height, hasAlpha: !!r.has_alpha, srcBytes: r.bytes_text || "", crop: null, ratio: null, est: "", mode: "same" });
+    const own = { JPEG: "jpg", PNG: "png", WEBP: "webp" }[r.format];
+    if (own) im.fmt = own; else if (!localStorage.getItem("bm-img-fmt")) im.fmt = "png";
+    $("imgPrev").src = r.preview;
+    $("imgDrop").hidden = true; $("imgWrap").hidden = false; $("imgSteps").disabled = false;
+    body.dataset.img = "1";
+    $("imgInfo").textContent = [r.name, `${r.width} × ${r.height}`, r.format, r.bytes_text].filter(Boolean).join(" · ");
+    for (const b of $("ratios").children) b.classList.toggle("on", !b.dataset.r);
+    setSizeMode("same"); setFmt(im.fmt, true);
+    imNote("");
+    imFit(); drawCrop(); imUpdate();
+  }
+  function imFit() {
+    if (!im.loaded) return;
+    const st = $("imgStage"), sw = st.clientWidth - 28, sh = st.clientHeight - 28;
+    if (sw < 40 || sh < 40) return;
+    const w = Math.max(1, Math.round(im.W * Math.min(sw / im.W, sh / im.H, 3)));
+    const h = Math.max(1, Math.round(im.H * (w / im.W)));
+    im.sc = w / im.W;
+    $("imgPrev").style.width = w + "px"; $("imgPrev").style.height = h + "px";
+    drawCrop();
+  }
+  new ResizeObserver(imFit).observe($("imgStage"));
+
+  window.__imSetCrop = (b) => setCrop(b);      // only used by the preview helper
+  // --- the crop box ---
+  function drawCrop() {
+    const c = $("crop");
+    if (!im.crop) { c.hidden = true; $("cropReset").hidden = true; $("cropHint").hidden = false; return; }
+    const { l, t, r, b } = im.crop, s = im.sc;
+    c.hidden = false;
+    Object.assign(c.style, { left: l * s + "px", top: t * s + "px", width: (r - l) * s + "px", height: (b - t) * s + "px" });
+    $("cropSize").textContent = `${Math.round(r) - Math.round(l)} × ${Math.round(b) - Math.round(t)}`;
+    $("cropReset").hidden = false; $("cropHint").hidden = true;
+  }
+  function setCrop(box) {
+    if (box) {
+      const W = im.W, H = im.H;
+      box = { l: clampN(box.l, 0, W), r: clampN(box.r, 0, W), t: clampN(box.t, 0, H), b: clampN(box.b, 0, H) };
+    }
+    im.crop = box; drawCrop(); syncPx(); imUpdate();
+  }
+  const minSide = () => Math.max(6, 14 / im.sc);
+  function cornerBox(fx, fy, px, py, ratio) {
+    const sx = px >= fx ? 1 : -1, sy = py >= fy ? 1 : -1;
+    let w = Math.abs(px - fx), h = Math.abs(py - fy);
+    if (ratio) {
+      if (w / ratio > h) h = w / ratio; else w = h * ratio;
+      const maxW = sx > 0 ? im.W - fx : fx, maxH = sy > 0 ? im.H - fy : fy;
+      if (w > maxW) { w = maxW; h = w / ratio; }
+      if (h > maxH) { h = maxH; w = h * ratio; }
+    }
+    return { l: sx > 0 ? fx : fx - w, r: sx > 0 ? fx + w : fx, t: sy > 0 ? fy : fy - h, b: sy > 0 ? fy + h : fy };
+  }
+  function handleBox(box, hd, p, ratio) {
+    let { l, t, r, b } = box;
+    const N = hd.includes("n"), S = hd.includes("s"), Wd = hd.includes("w"), E = hd.includes("e"), min = minSide();
+    if (hd.length === 2 && ratio) return cornerBox(Wd ? r : l, N ? b : t, p.x, p.y, ratio);
+    if (!ratio) {
+      if (Wd) l = Math.min(p.x, r - min);
+      if (E) r = Math.max(p.x, l + min);
+      if (N) t = Math.min(p.y, b - min);
+      if (S) b = Math.max(p.y, t + min);
+      return { l, t, r, b };
+    }
+    const cx = (l + r) / 2, cy = (t + b) / 2;
+    if (Wd || E) {
+      let w = Math.max(Wd ? r - p.x : p.x - l, min), h = w / ratio;
+      const maxH = 2 * Math.min(cy, im.H - cy);
+      if (h > maxH) { h = maxH; w = h * ratio; }
+      const maxW = Wd ? r : im.W - l;
+      if (w > maxW) { w = maxW; h = w / ratio; }
+      if (Wd) l = r - w; else r = l + w;
+      return { l, r, t: cy - h / 2, b: cy + h / 2 };
+    }
+    let h = Math.max(N ? b - p.y : p.y - t, min), w = h * ratio;
+    const maxW = 2 * Math.min(cx, im.W - cx);
+    if (w > maxW) { w = maxW; h = w / ratio; }
+    const maxH = N ? b : im.H - t;
+    if (h > maxH) { h = maxH; w = h * ratio; }
+    if (N) t = b - h; else b = t + h;
+    return { l: cx - w / 2, r: cx + w / 2, t, b };
+  }
+  function imPoint(e) {
+    const rc = $("imgPrev").getBoundingClientRect();
+    return { x: clampN((e.clientX - rc.left) / im.sc, 0, im.W), y: clampN((e.clientY - rc.top) / im.sc, 0, im.H) };
+  }
+  const wrap = $("imgWrap");
+  wrap.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !im.loaded) return;
+    const p = imPoint(e), hd = e.target.dataset && e.target.dataset.h;
+    if (hd && im.crop) im.drag = { type: "handle", hd, box: { ...im.crop } };
+    else if (im.crop && e.target.closest("#crop")) im.drag = { type: "move", start: p, box: { ...im.crop } };
+    else im.drag = { type: "new", start: p, moved: false };
+    wrap.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  wrap.addEventListener("pointermove", (e) => {
+    const d = im.drag;
+    if (!d) return;
+    const p = imPoint(e);
+    if (d.type === "new") {
+      if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) * im.sc < 6) return;
+      d.moved = true;
+      setCrop(cornerBox(d.start.x, d.start.y, p.x, p.y, im.ratio));
+    } else if (d.type === "handle") {
+      setCrop(handleBox(d.box, d.hd, p, im.ratio));
+    } else {
+      const bw = d.box.r - d.box.l, bh = d.box.b - d.box.t;
+      const l = clampN(d.box.l + p.x - d.start.x, 0, im.W - bw), t = clampN(d.box.t + p.y - d.start.y, 0, im.H - bh);
+      setCrop({ l, t, r: l + bw, b: t + bh });
+    }
+  });
+  const endDragCrop = () => {
+    const d = im.drag; im.drag = null;
+    if (d && d.type === "new" && im.crop && (im.crop.r - im.crop.l) * im.sc < 10) setCrop(null);
+    else if (d && d.type === "new" && !d.moved) setCrop(null);     // a plain click clears the box
+  };
+  wrap.addEventListener("pointerup", endDragCrop);
+  wrap.addEventListener("pointercancel", endDragCrop);
+  function fitRatio() {
+    const r = im.ratio, c = im.crop || { l: 0, t: 0, r: im.W, b: im.H };
+    const cx = (c.l + c.r) / 2, cy = (c.t + c.b) / 2;
+    let w = c.r - c.l, h = c.b - c.t;
+    if (w / h > r) w = h * r; else h = w / r;
+    setCrop({ l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2 });
+  }
+  $("ratios").addEventListener("click", (e) => {
+    const b = e.target.closest(".pill");
+    if (!b) return;
+    im.ratio = b.dataset.r ? +b.dataset.r : null;
+    for (const x of $("ratios").children) x.classList.toggle("on", x === b);
+    if (im.ratio) fitRatio();
+  });
+  $("cropReset").onclick = () => {
+    im.ratio = null;
+    for (const b of $("ratios").children) b.classList.toggle("on", !b.dataset.r);
+    setCrop(null);
+  };
+
+  // --- size and type ---
+  const baseSize = () => im.crop
+    ? [Math.max(1, Math.round(im.crop.r) - Math.round(im.crop.l)), Math.max(1, Math.round(im.crop.b) - Math.round(im.crop.t))]
+    : [im.W, im.H];
+  function resizeOpts() {
+    if (im.mode === "percent") return { mode: "percent", percent: Math.max(1, +$("pctIn").value || 100) };
+    if (im.mode === "size") return { mode: "size", w: +$("wIn").value || null, h: +$("hIn").value || null, keep: false };
+    return null;
+  }
+  function outSize() {
+    const [bw, bh] = baseSize(), r = resizeOpts();
+    if (!r) return [bw, bh];
+    if (r.mode === "percent") return [Math.max(1, Math.round(bw * r.percent / 100)), Math.max(1, Math.round(bh * r.percent / 100))];
+    return [r.w || bw, r.h || bh];
+  }
+  const cropOpt = () => im.crop ? [Math.round(im.crop.l), Math.round(im.crop.t), Math.round(im.crop.r), Math.round(im.crop.b)] : null;
+  const imOpts = () => ({ crop: cropOpt(), resize: resizeOpts(), format: im.fmt, quality: +$("qIn").value });
+  function syncPx() {            // keep the shape when the crop changes under a locked size
+    if (im.mode !== "size" || !im.lock) return;
+    const [bw, bh] = baseSize(), w = +$("wIn").value;
+    if (w) $("hIn").value = Math.max(1, Math.round(w * bh / bw));
+  }
+  function setSizeMode(m) {
+    im.mode = m;
+    for (const b of $("sizeMode").children) b.classList.toggle("on", b.dataset.m === m);
+    $("sizePercent").hidden = m !== "percent"; $("sizePx").hidden = m !== "size";
+    if (m === "size") { const [bw, bh] = baseSize(); $("wIn").value = bw; $("hIn").value = bh; }
+    if (m === "percent") for (const b of $("pctPills").children) b.classList.toggle("on", +b.dataset.p === (+$("pctIn").value));
+    imUpdate();
+  }
+  $("sizeMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setSizeMode(b.dataset.m); });
+  $("pctIn").addEventListener("input", () => { for (const b of $("pctPills").children) b.classList.toggle("on", +b.dataset.p === +$("pctIn").value); imUpdate(); });
+  $("pctPills").addEventListener("click", (e) => { const b = e.target.closest(".pill"); if (b) { $("pctIn").value = b.dataset.p; $("pctIn").dispatchEvent(new Event("input")); } });
+  $("wIn").addEventListener("input", () => { if (im.lock) { const [bw, bh] = baseSize(), w = +$("wIn").value; $("hIn").value = w ? Math.max(1, Math.round(w * bh / bw)) : ""; } imUpdate(); });
+  $("hIn").addEventListener("input", () => { if (im.lock) { const [bw, bh] = baseSize(), h = +$("hIn").value; $("wIn").value = h ? Math.max(1, Math.round(h * bw / bh)) : ""; } imUpdate(); });
+  $("lockBtn").onclick = () => {
+    im.lock = !im.lock;
+    $("lockBtn").classList.toggle("on", im.lock); $("lockBtn").setAttribute("aria-pressed", im.lock);
+    $("lockBtn").title = im.lock ? "Keep the shape (locked)" : "Free shape (unlocked)";
+    syncPx(); imUpdate();
+  };
+  $("pxPills").addEventListener("click", (e) => { const b = e.target.closest(".pill"); if (b) { $("wIn").value = b.dataset.w; $("wIn").dispatchEvent(new Event("input")); } });
+  const FMT_HINT = {
+    png: "Sharp, keeps see-through parts. Bigger file.",
+    jpg: "Small file, good for photos.",
+    webp: "Smallest file. Works in most apps and browsers.",
+  };
+  function setFmt(f, quiet) {
+    im.fmt = f;
+    if (!quiet) localStorage.setItem("bm-img-fmt", f);
+    for (const b of $("fmtSeg").children) b.classList.toggle("on", b.dataset.f === f);
+    $("qRow").hidden = f === "png";
+    $("fmtHint").textContent = FMT_HINT[f] + (f === "jpg" && im.hasAlpha ? " See-through parts become white." : "");
+    imUpdate();
+  }
+  $("fmtSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFmt(b.dataset.f); });
+  $("qIn").addEventListener("input", () => { $("qVal").textContent = $("qIn").value; imUpdate(); });
+  function resultLine(extra) {
+    const [w, h] = outSize();
+    $("resultLine").innerHTML = extra || `Result: <b>${w} × ${h}</b>${im.est ? ` · about <b>${esc(im.est)}</b>` : ""}${im.srcBytes ? ` <span class="muted">(was ${esc(im.srcBytes)})</span>` : ""}`;
+  }
+  function imUpdate() {
+    if (!im.loaded) return;
+    resultLine();
+    clearTimeout(im.timer);
+    const run = ++im.run;
+    im.timer = setTimeout(async () => {
+      const r = await api.image_estimate(imOpts());
+      if (run !== im.run) return;
+      if (r.error) { $("resultLine").innerHTML = `<span class="bad-text">${esc(r.error)}</span>`; return; }
+      im.est = r.bytes_text || "";
+      resultLine();
+    }, 280);
+  }
+
+  // --- open, paste, save, copy ---
+  $("imgOpen").onclick = async () => imLoad(await api.image_open_dialog());
+  $("imgPaste").onclick = async () => imLoad(await api.image_paste());
+  function imgDropped(items) {
+    const f = (items || []).find((i) => !i.is_folder);
+    if (!f) { imNote("Drop a picture file here (not a folder).", true); return; }
+    api.image_open(f.path).then(imLoad);
+  }
+  addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && body.dataset.tool === "image" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+      e.preventDefault(); $("imgPaste").click();
+    }
+  });
+  $("imgSave").onclick = async () => {
+    if (im.busy || !im.loaded) return;
+    im.busy = true; $("imgSave").disabled = true;
+    try {
+      const r = await api.image_save(imOpts());
+      if (r.error) imNote(r.error, true);
+      else imNote(`Saved ${r.name} (${r.width} × ${r.height}, ${r.bytes_text}) ${r.next_to_original ? "next to the original." : "in Pictures."}`, false, r.path);
+    } finally { im.busy = false; $("imgSave").disabled = false; }
+  };
+  $("imgCopy").onclick = async () => {
+    if (im.busy || !im.loaded) return;
+    const r = await api.image_copy(imOpts());
+    if (r.error) imNote("Could not copy: " + r.error, true); else imNote(`Copied (${r.width} × ${r.height}). Paste it with Ctrl+V.`);
+  };
+
+  // Drag the line between tools and gallery. Limits: tools 300-600 px, gallery at least 320 px.
+  function setCapLeft(w, save) {
+    const view = document.querySelector(".view-capture");
+    const room = view.clientWidth - 48 - 20 - 320;
+    w = Math.round(Math.max(300, Math.min(600, room, w)));
+    root.style.setProperty("--cap-left", w + "px");
+    if (save) localStorage.setItem("bm-cap-left", w);
+  }
+  if (localStorage.getItem("bm-cap-left")) root.style.setProperty("--cap-left", localStorage.getItem("bm-cap-left") + "px");
+  $("capSplit").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    body.classList.add("cap-resizing");
+    const left = document.querySelector(".cap-tools").getBoundingClientRect().left;
+    const move = (ev) => setCapLeft(ev.clientX - left - 7);
+    const up = (ev) => { setCapLeft(ev.clientX - left - 7, true); body.classList.remove("cap-resizing"); removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  });
+  $("capSplit").addEventListener("keydown", (e) => {
+    const w = document.querySelector(".cap-tools").getBoundingClientRect().width;
+    if (e.key === "ArrowLeft") setCapLeft(w - 20, true);
+    if (e.key === "ArrowRight") setCapLeft(w + 20, true);
+  });
+  $("capSplit").addEventListener("dblclick", () => { root.style.removeProperty("--cap-left"); localStorage.removeItem("bm-cap-left"); });
+
+  $("recent").addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) api.open_file(b.dataset.path); });
+
   // ---------- connect to Python (or a demo when opened in a browser) ----------
-  function ready(a) { api = a; Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; }); }
+  function ready(a) {
+    api = a;
+    Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; });
+    setTool(localStorage.getItem("bm-tool") || "move");
+  }
+  setTool(localStorage.getItem("bm-tool") || "move");
   if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);
   else window.addEventListener("pywebviewready", () => ready(window.pywebview.api));
   if (location.search.includes("demo") && window.BigMoveDemo) ready(window.__demoApi = window.BigMoveDemo());

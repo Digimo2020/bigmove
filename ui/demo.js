@@ -21,6 +21,50 @@ window.BigMoveDemo = function () {
     drive: async () => drive("Backup 2TB", 1863 * GB, 860 * GB),
     reveal: async () => {},
     version: async () => "demo",
+    set_capture_notes: async (on) => on,
+    image_open_dialog: async () => demoPicture(),
+    image_open: async () => demoPicture(),
+    image_paste: async () => demoPicture(true),
+    image_estimate: async (o) => {
+      const c = o.crop, w0 = c ? c[2] - c[0] : 4000, h0 = c ? c[3] - c[1] : 2667;
+      let w = w0, h = h0;
+      if (o.resize && o.resize.mode === "percent") { w = Math.round(w0 * o.resize.percent / 100); h = Math.round(h0 * o.resize.percent / 100); }
+      if (o.resize && o.resize.mode === "size") { w = o.resize.w || w0; h = o.resize.h || h0; }
+      const k = w * h * (o.format === "png" ? 1.4 : o.format === "webp" ? .05 * o.quality / 90 : .09 * o.quality / 90);
+      return { width: w, height: h, bytes: k, bytes_text: k > 1048576 ? (k / 1048576).toFixed(1) + " MB" : Math.round(k / 1024) + " KB" };
+    },
+    image_save: async (o) => ({ path: "C:/Users/me/Pictures/holiday-edited." + o.format, name: "holiday-edited." + o.format, width: 1000, height: 667, bytes_text: "212 KB", next_to_original: true }),
+    image_copy: async () => ({ ok: true, width: 1000, height: 667 }),
+    image_reveal: async () => {},
+    capture_info: async () => {
+      const shade = (h) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><rect width='320' height='200' fill='hsl(${h},35%,92%)'/><rect x='18' y='18' width='120' height='12' rx='6' fill='hsl(${h},40%,70%)'/><rect x='18' y='44' width='284' height='120' rx='10' fill='hsl(${h},45%,82%)'/></svg>`);
+      const recent = window.__demoShots || (window.__demoShots = [170, 210, 30, 280, 120].map((h, i) => ({ path: `C:/Users/me/Pictures/Digimo Toolbox Captures/Capture 2026-12-22 1${4 - Math.floor(i / 2)}-${String(50 - i * 7).padStart(2, "0")}-0${i}.png`, name: `Capture 2026-12-22 1${4 - Math.floor(i / 2)}-${String(50 - i * 7).padStart(2, "0")}-0${i}.png`, thumb: shade(h) })));
+      return { folder: "C:\\Users\\me\\Pictures\\Digimo Toolbox Captures", clipboard: true, notes: true, notesOk: true, startup: true, area: true, recent };
+    },
+    capture_now: async (kind) => {
+      await new Promise((r) => setTimeout(r, 400));
+      const name = "Capture 2026-12-22 15-02-11.png";
+      window.__demoShots.unshift({ path: "C:/demo/" + name, name, thumb: window.__demoShots[0].thumb });
+      return { path: "C:/demo/" + name, width: kind === "area" ? 944 : 1920, height: kind === "area" ? 587 : 1080, copied: true, error: null, cancelled: false };
+    },
+    color_info: async () => ({ copy: true, area: true, saved: window.__demoSaved || (window.__demoSaved = ["#0B8F7F", "#FFB703", "#8E44AD"]), recent: window.__demoRecent || (window.__demoRecent = ["#0B8F7F", "#2FD3BC", "#EF476F", "#118AB2"]) }),
+    color_describe: async (text) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(text).trim());
+      if (!m) return null;
+      const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, hex = "#" + m[1].toUpperCase();
+      const hx = (h) => "#" + [h[0], h[1], h[2]].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase();
+      const rot = [[g, b, r], [b, r, g]];
+      return { hex, rgb: [r, g, b], name: "Teal", name_exact: false, text_color: (r * 299 + g * 587 + b * 114) / 1000 > 140 ? "#000000" : "#FFFFFF",
+        contrast_white: 3.9, contrast_black: 5.4,
+        formats: [{ label: "HEX", value: hex }, { label: "RGB", value: `rgb(${r}, ${g}, ${b})` }, { label: "HSL", value: "hsl(173, 86%, 31%)" }, { label: "HSV", value: "hsv(173, 92%, 56%)" }, { label: "CMYK", value: "cmyk(92%, 0%, 11%, 44%)" }],
+        matches: { complementary: [hex, hx([255 - r, 255 - g, 255 - b])], analogous: [hx(rot[0]), hex, hx(rot[1])], triadic: [hex, hx(rot[0]), hx(rot[1])], split: [hex, hx([b, g, r]), hx([g, r, b])],
+          shades: [0.45, 0.3, 0.15, 0, -0.15, -0.3, -0.45].map((k) => hx([r, g, b].map((v) => k >= 0 ? v + (255 - v) * k : v * (1 + k)))) } };
+    },
+    color_pick: async () => { await new Promise((r) => setTimeout(r, 300)); const d = await window.__demoApi.color_describe("#EF476F"); d.copied = true; window.__demoRecent.unshift(d.hex); return d; },
+    color_save: async (hex, on) => { window.__demoSaved = window.__demoSaved.filter((c) => c !== hex); if (on) window.__demoSaved.unshift(hex); return window.__demoSaved; },
+    color_clear_recent: async () => (window.__demoRecent = []), color_copy_text: async () => null, set_color_copy: async (on) => on,
+    capture_open_folder: async () => {}, capture_pick_folder: async () => null, open_file: async () => {},
+    set_capture_clipboard: async (on) => on, set_startup: async (on) => on,
     status: async () => {
       if (!job) return null;
       const now = Date.now(), dt = (now - job.last) / 1000; job.last = now;
@@ -49,6 +93,13 @@ window.BigMoveDemo = function () {
   };
 };
 
+
+/* A pretend photo for the Image tool preview. */
+function demoPicture(pasted) {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='800'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#3b7bd8'/><stop offset='1' stop-color='#f6c27a'/></linearGradient></defs><rect width='1200' height='800' fill='url(#s)'/><circle cx='880' cy='250' r='80' fill='#fff4c9'/><path d='M0 560 L260 340 L470 520 L700 290 L1000 560 L1200 430 L1200 800 L0 800Z' fill='#2e4a66'/><path d='M0 650 Q300 560 600 650 T1200 620 L1200 800 L0 800Z' fill='#1f6d5e'/></svg>`;
+  return { name: pasted ? "Pasted image 2026-12-22 15-04-11" : "holiday.jpg", width: 4000, height: 2667, format: pasted ? "PNG" : "JPEG", bytes: 3355443, bytes_text: "3.2 MB", has_alpha: false, path: pasted ? null : "C:/Users/me/Pictures/holiday.jpg", pasted: !!pasted, preview: "data:image/svg+xml," + encodeURIComponent(svg) };
+}
+
 /* Screenshot helper: index.html?demo&shot=setup|run|done&theme=light|dark sets the scene by itself. */
 window.addEventListener("load", () => {
   const q = new URLSearchParams(location.search), shot = q.get("shot");
@@ -66,6 +117,20 @@ window.addEventListener("load", () => {
     $("lane").appendChild(p);
   });
   (async () => {
+    const tab = document.querySelector(`.tab[data-tool="${q.get("tool") || "move"}"]`);
+    if (tab) tab.click();
+    if (shot === "image") {
+      await wait(300);
+      if (q.get("open")) {
+        $("imgOpen").click(); await wait(500);
+        if (q.get("crop")) { const [l, t, r, b] = q.get("crop").split(",").map(Number); document.querySelector("#ratios .pill:nth-child(" + (q.get("ratio") || 1) + ")").click(); window.__imSetCrop && window.__imSetCrop({ l, t, r, b }); }
+        if (q.get("size")) document.querySelector('#sizeMode [data-m="' + q.get("size") + '"]').click();
+        if (q.get("fmt")) document.querySelector('#fmtSeg [data-f="' + q.get("fmt") + '"]').click();
+        await wait(500);
+      }
+      return;
+    }
+        if (shot === "capture" || shot === "color") { await wait(300); if (q.get("menu")) $("appsBtn").click(); return; }
     await wait(200); $("pickSrcFolder").click();
     await wait(200); $("pickDst").click();
     await wait(900);

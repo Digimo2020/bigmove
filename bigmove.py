@@ -10,9 +10,14 @@ import threading
 
 import webview
 
+import capture
+import colors
 import engine
+import imagetool
+import settings
+import tray
 
-VERSION = "1.0.4"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.0"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -26,11 +31,16 @@ class Api:
 
     def __init__(self):
         self.job = None
-        self.window = None
+        self._window = None
+        self._tray = None                    # the tray icon, for its small notes
         self.counter = None                  # the counting that runs after a pick
+        self._capture_lock = threading.Lock()
+        self._img = None                     # the picture open in the Image tool
+        self._img_path = None                # its file, or None when it came from the clipboard
+        self._img_stem = "picture"
 
     def _dialog(self, kind):
-        result = self.window.create_file_dialog(kind)
+        result = self._window.create_file_dialog(kind)
         if not result:
             return None
         path = result[0] if isinstance(result, (list, tuple)) else result
@@ -120,11 +130,345 @@ class Api:
     def version(self):
         return VERSION
 
+    # ---------- screen capture tab ----------
+    def _capture_folder(self):
+        return settings.load()["capture_folder"] or capture.default_folder()
+
+    def capture_info(self):
+        """Everything the Screen capture tab shows."""
+        s = settings.load()
+        folder = s["capture_folder"] or capture.default_folder()
+        items = []
+        for r in capture.recent(folder, 30):
+            r["thumb"] = capture.thumbnail(r["path"])
+            items.append(r)
+        return {"folder": folder, "clipboard": s["capture_clipboard"], "notes": s["capture_notes"], "notesOk": sys.platform == "win32",
+                "recent": items,
+                "startup": s["start_with_windows"] if tray.supported() else None,
+                "area": sys.platform in ("win32", "darwin")}
+
+    def capture_now(self, kind):
+        """kind = "full" or "area". The window hides while the picture is taken."""
+        if not self._capture_lock.acquire(blocking=False):
+            return {"error": "A capture is already running."}
+        try:
+            return self._capture(kind, show_after=True)
+        finally:
+            self._capture_lock.release()
+
+    def capture_from_tray(self, kind, window_was_open):
+        """Tray double-click or menu. The window hides only if it was open, and comes
+        back afterwards; a small note from the tray says what happened."""
+        if not self._capture_lock.acquire(blocking=False):
+            return
+        try:
+            r = self._capture(kind, show_after=window_was_open)
+        finally:
+            self._capture_lock.release()
+        t = self._tray
+        if r.get("cancelled"):
+            return
+        if t:
+            if not r.get("path"):
+                t.notify("Screen capture failed", r.get("error") or "Unknown problem", error=True)
+            else:
+                name = os.path.basename(r["path"])
+                t.notify("Picture saved" + (" and copied" if r.get("copied") else ""),
+                         name + ("  -  paste it with Ctrl+V" if r.get("copied") else "")
+                         + ("\nNot copied: " + r["error"] if r.get("error") else "")
+                         + "\nClick here to open it.", r["path"], error=bool(r.get("error")))
+        if r.get("path") and self._window:
+            try:
+                self._window.evaluate_js("window.bmCaptured && window.bmCaptured(%s)" % json.dumps(r["path"]))
+            except Exception:
+                pass
+
+    def _capture(self, kind, show_after):
+        import time
+        win = self._window
+        was_open = win is not None and show_after
+        if was_open:
+            win.hide()
+            time.sleep(0.35)                 # let Windows finish fading the window out
+        try:
+            folder = self._capture_folder()
+            cfg = settings.load()
+            clip = cfg["capture_clipboard"]
+            if kind == "area":
+                r = capture.capture_area(folder, clip, notes=cfg["capture_notes"])
+            else:
+                r = capture.capture_full_screen(folder, clip)
+        except Exception as e:
+            r = {"path": None, "copied": False, "cancelled": False, "error": str(e)}
+        finally:
+            if was_open:
+                win.show()
+        return r
+
+    # ---------- color picker tab ----------
+    def color_info(self):
+        s = settings.load()
+        return {"copy": s["color_copy"], "saved": s["colors_saved"], "recent": s["colors_recent"],
+                "area": sys.platform == "win32"}
+
+    def color_describe(self, text):
+        """Details for a colour typed or pasted by the user: HEX, rgb(...) or a colour name."""
+        rgb = colors.parse(text)
+        return colors.describe(rgb) if rgb else None
+
+    def color_pick(self):
+        """The window hides, the screen freezes, the user clicks one pixel."""
+        if not self._capture_lock.acquire(blocking=False):
+            return {"error": "A capture is already running."}
+        try:
+            return self._pick_color(show_after=True)
+        finally:
+            self._capture_lock.release()
+
+    def _pick_color(self, show_after):
+        import time
+        win = self._window
+        was_open = win is not None and show_after
+        if was_open:
+            win.hide()
+            time.sleep(0.35)
+        try:
+            img = capture.grab_full_screen()
+            if sys.platform == "win32":
+                import picker_win
+                r = picker_win.pick_color_own_thread(img)
+            else:
+                return {"error": "Picking from the screen is not supported on this system yet."}
+        except Exception as e:
+            return {"error": str(e)}
+        finally:
+            if was_open:
+                win.show()
+        if not r:
+            return {"cancelled": True}
+        x, y, rgb = r
+        d = colors.describe(rgb)
+        s = settings.load()
+        recent = [d["hex"]] + [c for c in s["colors_recent"] if c != d["hex"]]
+        settings.save({"colors_recent": recent[:16]})
+        d["copied"] = False
+        if s["color_copy"]:
+            d["copied"] = capture.copy_text(d["hex"]) is None
+        d["at"] = [x, y]
+        return d
+
+    def color_from_tray(self, window_was_open):
+        """Tray menu: pick a colour, copy its HEX, and say so with a small note."""
+        if not self._capture_lock.acquire(blocking=False):
+            return
+        try:
+            d = self._pick_color(show_after=window_was_open)
+        finally:
+            self._capture_lock.release()
+        if d.get("cancelled"):
+            return
+        t = self._tray
+        if d.get("error"):
+            if t:
+                t.notify("Color picker failed", d["error"], error=True)
+            return
+        if t:
+            t.notify("Color " + d["hex"] + (" copied" if d["copied"] else ""),
+                     d["name"] + "  -  " + d["formats"][1]["value"]
+                     + ("\nPaste it with Ctrl+V." if d["copied"] else ""))
+        if self._window:
+            try:
+                self._window.evaluate_js("window.bmColorPicked && window.bmColorPicked(%s)" % json.dumps(d))
+            except Exception:
+                pass
+
+    def color_save(self, hex_code, on=True):
+        """Keep (or remove) a colour in the saved list."""
+        rgb = colors.parse(hex_code)
+        if not rgb:
+            return None
+        h = colors.to_hex(rgb)
+        saved = [c for c in settings.load()["colors_saved"] if c != h]
+        if on:
+            saved.insert(0, h)
+        return settings.save({"colors_saved": saved[:200]})["colors_saved"]
+
+    def color_clear_recent(self):
+        settings.save({"colors_recent": []})
+        return []
+
+    def color_copy_text(self, text):
+        """Copy any value (a HEX, an rgb(...) line) to the clipboard. Returns None or an error."""
+        return capture.copy_text(str(text))
+
+    def set_color_copy(self, on):
+        settings.save({"color_copy": bool(on)})
+        return bool(on)
+
+    def capture_pick_folder(self):
+        result = self._window.create_file_dialog(webview.FileDialog.FOLDER,
+                                                 directory=self._capture_folder())
+        if not result:
+            return None
+        path = result[0] if isinstance(result, (list, tuple)) else result
+        settings.save({"capture_folder": path})
+        return path
+
+    def capture_default_folder(self):
+        settings.save({"capture_folder": None})
+        return capture.default_folder()
+
+    def capture_open_folder(self):
+        folder = self._capture_folder()
+        os.makedirs(folder, exist_ok=True)
+        self._open(folder)
+
+    def open_file(self, path):
+        if os.path.exists(path):
+            self._open(path)
+
+    @staticmethod
+    def _open(path):
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+
+    # ---------- image tool tab ----------
+    def _image_loaded(self, img, fmt, size, path, stem):
+        self._img, self._img_path, self._img_stem = img, path, stem
+        return {"name": os.path.basename(path) if path else stem, "width": img.width, "height": img.height,
+                "format": fmt, "bytes": size, "bytes_text": imagetool.human_size(size),
+                "has_alpha": imagetool.has_alpha(img), "path": path, "pasted": path is None,
+                "preview": imagetool.preview(img)}
+
+    def image_open(self, path):
+        """Open a picture from a file (a button, or a drop on the window)."""
+        try:
+            if not path or not os.path.isfile(path):
+                return {"error": "That is not a picture file."}
+            if not imagetool.is_picture_name(path):
+                return {"error": "I cannot open that kind of file. Try a PNG, JPG, WebP, BMP, GIF or TIFF picture."}
+            img, fmt, size = imagetool.load(path)
+            return self._image_loaded(img, fmt, size, path, os.path.splitext(os.path.basename(path))[0])
+        except Exception as e:
+            return {"error": "Could not open the picture: %s" % e}
+
+    def image_open_dialog(self):
+        types = ("Pictures (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.ico)", "All files (*.*)")
+        result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=types)
+        if not result:
+            return None
+        return self.image_open(result[0] if isinstance(result, (list, tuple)) else result)
+
+    def image_paste(self):
+        """Take the picture that is on the clipboard (a copied picture, or a copied picture file)."""
+        try:
+            from PIL import ImageGrab
+            got = ImageGrab.grabclipboard()
+        except Exception as e:
+            return {"error": "Could not read the clipboard: %s" % e}
+        if isinstance(got, list):
+            for f in got:
+                if imagetool.is_picture_name(f):
+                    return self.image_open(f)
+            return {"error": "The clipboard has files, but no picture."}
+        if got is None:
+            return {"error": "There is no picture on the clipboard. Copy one first, then press Paste."}
+        img = imagetool.clean(got.copy())
+        return self._image_loaded(img, "PNG", None, None, imagetool.stamp_name())
+
+    def _image_render(self, opts):
+        if self._img is None:
+            raise ValueError("Open a picture first.")
+        opts = opts or {}
+        return imagetool.render(self._img, opts.get("crop"), opts.get("resize"))
+
+    def image_estimate(self, opts):
+        """Size of the result, and about how big its file will be."""
+        try:
+            out = self._image_render(opts)
+            est = imagetool.estimate(out, (opts or {}).get("format", "png"), (opts or {}).get("quality", 90))
+            return {"width": out.width, "height": out.height, "bytes": est, "bytes_text": imagetool.human_size(est)}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def _image_folder(self):
+        if self._img_path:
+            folder = os.path.dirname(self._img_path)
+            if os.access(folder, os.W_OK):
+                return folder
+        return os.path.join(capture.pictures_folder(), "Digimo Toolbox Images")
+
+    def image_save(self, opts):
+        """Save the result as a NEW file next to the original (never over it)."""
+        try:
+            out = self._image_render(opts)
+            fmt = (opts or {}).get("format", "png")
+            data = imagetool.encode(out, fmt, (opts or {}).get("quality", 90))
+            folder = self._image_folder()
+            try:
+                path = imagetool.save_new(data, folder, self._img_stem, fmt)
+            except OSError:
+                folder = os.path.join(capture.pictures_folder(), "Digimo Toolbox Images")
+                path = imagetool.save_new(data, folder, self._img_stem, fmt)
+            return {"path": path, "name": os.path.basename(path), "folder": folder,
+                    "width": out.width, "height": out.height, "bytes": len(data),
+                    "bytes_text": imagetool.human_size(len(data)),
+                    "next_to_original": bool(self._img_path and os.path.dirname(self._img_path) == folder)}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def image_copy(self, opts):
+        """Copy the result to the clipboard, ready to paste."""
+        try:
+            out = self._image_render(opts)
+            path = None
+            if sys.platform == "darwin":
+                import tempfile
+                path = os.path.join(tempfile.mkdtemp(), "image.png")
+                out.save(path, "PNG")
+            capture.copy_to_clipboard(out, path)
+            return {"ok": True, "width": out.width, "height": out.height}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def image_reveal(self, path):
+        """Show the saved file in its folder."""
+        if not path or not os.path.exists(path):
+            return
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select," + os.path.normpath(path)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(path)])
+
+    def set_capture_notes(self, on):
+        settings.save({"capture_notes": bool(on)})
+        return bool(on)
+
+    def set_capture_clipboard(self, on):
+        settings.save({"capture_clipboard": bool(on)})
+        return bool(on)
+
+    def set_startup(self, on):
+        """The "Start with Windows" switch."""
+        on = bool(on)
+        settings.save({"start_with_windows": on})
+        try:
+            tray.start_with_windows(os.path.abspath(__file__), on)
+        except OSError:
+            pass
+        return on
+
     def dropped(self, paths):
         """Files or folders were dragged onto the window: tell the page what they are."""
         items = [self._describe(p) for p in paths if p and os.path.exists(p)]
         if items:
-            self.window.evaluate_js("window.bmDropped(%s)" % json.dumps(items))
+            self._window.evaluate_js("window.bmDropped(%s)" % json.dumps(items))
 
     def watch_drops(self):
         """The page itself never sees real paths of dragged files, so Python reads them."""
@@ -134,7 +478,7 @@ class Api:
             files = (event.get("dataTransfer") or {}).get("files") or []
             self.dropped([f.get("pywebviewFullPath") for f in files])
 
-        doc = self.window.dom.document
+        doc = self._window.dom.document
         doc.events.dragover += DOMEventHandler(lambda e: None, True, False, debounce=500)
         doc.events.drop += DOMEventHandler(on_drop, True, False)
 
@@ -146,7 +490,27 @@ def selftest():
     try:
         for name in ("index.html", "style.css", "app.js"):
             assert os.path.isfile(resource("ui", name)), "missing ui/" + name
+        for name in ("app-icon.ico", "tray-icon.ico"):
+            assert os.path.isfile(resource("brand", name)), "missing brand/" + name
         with tempfile.TemporaryDirectory() as t:
+            from PIL import Image                      # proves Pillow is packed into the app
+            shot = capture.save(Image.new("RGB", (40, 30), (0, 198, 165)), os.path.join(t, "shots"))
+            with Image.open(shot) as back:
+                assert back.size == (40, 30), "capture picture was not saved right"
+            if sys.platform == "win32":
+                import area_win                        # proves the select-area screen is packed in
+                assert area_win.box_from_points(9, 8, 2, 1) == (2, 1, 9, 8)
+                import picker_win                      # proves the color pick screen is packed in
+                assert callable(picker_win.pick_color_own_thread)
+            import annotate                            # proves the note shapes, colors and Image tool are packed in
+            assert annotate.norm_rect((9, 8), (2, 1)) == (2, 1, 9, 8)
+            assert colors.parse("#00c6a5") is not None, "color parsing broke"
+            pic = Image.new("RGB", (80, 40), (0, 198, 165))
+            out = imagetool.render(pic, crop=(0, 0, 40, 40), resize={"mode": "percent", "percent": 50})
+            assert out.size == (20, 20), "image tool resize broke"
+            for kind in ("png", "jpg", "webp"):
+                assert len(imagetool.encode(out, kind, 80)) > 0, "image tool cannot write " + kind
+            assert "capture_folder" in settings.DEFAULTS, "settings are not packed"
             src, dst = os.path.join(t, "a", "Box"), os.path.join(t, "b")
             os.makedirs(os.path.join(src, "sub"))
             os.makedirs(dst)
@@ -177,12 +541,41 @@ def main():
         return
     if "--selftest" in sys.argv:
         sys.exit(selftest())
+    if "--capture" in sys.argv or "--capture-area" in sys.argv:
+        # full screen, or drag a box first: save to the capture folder and copy
+        r = Api()._capture("area" if "--capture-area" in sys.argv else "full", show_after=False)
+        if r.get("cancelled"):
+            print("Cancelled")
+            sys.exit(2)
+        print(r["path"] if not r["error"] else r["error"] + "  " + str(r["path"]))
+        sys.exit(0 if r["copied"] else 1)
+    title = "Digimo Toolbox " + VERSION
+    if tray.already_running(title):          # one copy only: show the open one instead
+        return
+    tray.set_app_id()
+    if tray.supported() and "--no-startup" not in sys.argv:
+        try:
+            # start quietly in the tray at every sign-in, unless switched off in the app
+            tray.start_with_windows(__file__, settings.load()["start_with_windows"])
+        except OSError:
+            pass
     api = Api()
-    api.window = webview.create_window(
-        "Digimo Toolbox " + VERSION, resource("ui", "index.html"), js_api=api,
+    in_tray = tray.supported() and "--tray" in sys.argv     # started by Windows: no window yet
+    # On Windows the window always starts hidden: the tray code gives the taskbar the
+    # Digimo logo first, then shows the window (unless started quietly at sign-in).
+    api._window = webview.create_window(
+        title, resource("ui", "index.html"), js_api=api, hidden=tray.supported(),
         width=1120, height=800, min_size=(400, 620), background_color="#0d1015")
-    api.window.events.loaded += api.watch_drops
-    webview.start(debug="--debug" in sys.argv)
+    api._window.events.loaded += api.watch_drops
+    icon = resource("brand", "app-icon.ico")
+    if tray.supported():
+        app_tray = tray.Tray(api._window, resource("brand", "tray-icon.ico"), window_icon_path=icon,
+                             show_window=not in_tray, on_capture=api.capture_from_tray,
+                             on_folder=api.capture_open_folder, on_color=api.color_from_tray)
+        api._tray = app_tray
+        api._window.events.shown += app_tray.start
+        api._window.events.closed += app_tray.remove
+    webview.start(debug="--debug" in sys.argv, icon=icon if tray.supported() else None)
 
 
 if __name__ == "__main__":

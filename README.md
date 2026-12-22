@@ -45,6 +45,17 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 
 <img src="docs/phone.png" alt="Digimo Toolbox in a narrow window" width="280">
 
+## More tools (version 1.1.0)
+
+Digimo Toolbox is now a small toolbox with tabs along the top. The **apps button** (nine dots) lists every tool.
+
+- **Screen capture.** Full screen or a box you drag. The picture is saved to a folder (default: `Pictures\Digimo Toolbox Captures`) and copied to the clipboard, and the newest pictures show in a gallery next to the controls. On Windows you can also add notes after you select an area: dots, lines, arrows, boxes, circles and text call-outs, in five colors. The original pixels are never changed.
+- **Tray icon (Windows).** Closing the window hides the app to the tray instead of quitting, and it can start with Windows. Double-click the tray icon for a full-screen capture; right-click for select area, color picker, the capture folder and Quit.
+- **Color picker.** Pick any color on screen with a magnifier. Shows HEX, RGB, HSL and more, the closest color name, matching colors, a contrast check, and saved and recent colors.
+- **Image tool.** Open, drop or paste a picture, crop it (free or fixed shape), make it smaller by percent or pixels, and save it as PNG, JPG or WebP. Saving always makes a **new** file next to the original (`name-edited.jpg`); the original is never changed.
+
+The tray, the pick screen and the notes work on Windows. On a Mac the capture tab uses the system select tool, and the Image tool works on both.
+
 ## Your files stay safe
 
 - **Checks first.** It counts the files, checks the free space, and refuses to copy a folder into itself.

@@ -41,7 +41,7 @@ jobs:
 
       - name: Build Digimo Toolbox.exe
         if: runner.os == 'Windows'
-        run: pyinstaller --noconfirm --clean --windowed --onefile --name "Digimo Toolbox" --icon brand/app-icon.ico --add-data "ui;ui" bigmove.py
+        run: pyinstaller --noconfirm --clean --windowed --onefile --name "Digimo Toolbox" --icon brand/app-icon.ico --add-data "ui;ui" --add-data "brand/app-icon.ico;brand" --add-data "brand/tray-icon.ico;brand" bigmove.py
       - name: Check the built Digimo Toolbox.exe starts and copies
         if: runner.os == 'Windows'
         shell: pwsh
@@ -53,7 +53,7 @@ jobs:
 
       - name: Build Digimo Toolbox.app
         if: runner.os == 'macOS'
-        run: pyinstaller --noconfirm --clean --windowed --name "Digimo Toolbox" --icon brand/app-icon.icns --add-data "ui:ui" bigmove.py
+        run: pyinstaller --noconfirm --clean --windowed --name "Digimo Toolbox" --icon brand/app-icon.icns --add-data "ui:ui" --add-data "brand/app-icon.ico:brand" --add-data "brand/tray-icon.ico:brand" bigmove.py
       - name: Check the built Digimo Toolbox.app starts and copies
         if: runner.os == 'macOS'
         run: |
