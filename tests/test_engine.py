@@ -234,6 +234,76 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(left, [])
         self.assertEqual(tree(self.src), self.before)
 
+    def test_read_ahead_copy_is_identical(self):
+        with mock.patch.object(engine, "NATIVE", None):
+            for chunk in (1000, 2_500_000 - 1, 1_250_000):     # many pieces, one byte over, exact fit
+                with self.subTest(chunk=chunk), mock.patch.object(engine, "CHUNK", chunk):
+                    s = self.run_job(clash="replace")
+                    self.assertEqual(s["state"], "done", s["message"])
+                    self.assertEqual(s["done_bytes"], 2_800_010)
+                    self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
+    def test_read_ahead_stops_cleanly_when_a_drive_fails(self):
+        big = os.path.join(self.src, "sub", "deep", "big.bin")
+        real_open = open
+
+        class Broken:
+            """A drive that fails after a few pieces."""
+            def __init__(self, f):
+                self.f, self.calls = f, 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.f.close()
+
+            def fileno(self):
+                return self.f.fileno()
+
+            def _step(self, name, buf):
+                self.calls += 1
+                if self.calls > 3:
+                    raise IOError("drive unplugged")
+                return getattr(self.f, name)(buf)
+
+            def readinto(self, buf):
+                return self._step("readinto", buf)
+
+            def write(self, buf):
+                return self._step("write", buf)
+
+        for failing in ("rb", "wb"):
+            def fake_open(path, mode="r", **kw):
+                f = real_open(path, mode, **kw)
+                return Broken(f) if mode == failing else f
+
+            with self.subTest(failing=failing), \
+                    mock.patch.object(engine, "CHUNK", 1000), mock.patch.object(engine, "RETRIES", 0), \
+                    mock.patch.object(engine, "NATIVE", None), mock.patch.object(engine, "same_drive", return_value=False), \
+                    mock.patch.object(engine, "open", fake_open, create=True):
+                threads = threading.active_count()
+                job = engine.Job(big, self.dst, "move")
+                job.run()
+                self.assertEqual(job.state, "failed")
+                self.assertEqual(job.done_bytes, 0)
+                self.assertTrue(os.path.exists(big))            # the original stays
+                self.assertEqual(os.listdir(self.dst), [])      # no half file
+                self.assertEqual(threading.active_count(), threads)
+
+    def test_helpers_only_when_both_drives_are_solid_state(self):
+        real = engine.ThreadPoolExecutor
+        for src_ssd, dst_ssd, expected in ((True, True, engine.SMALL_WORKERS), (True, False, 1), (False, True, 1)):
+            with self.subTest(src=src_ssd, dst=dst_ssd), \
+                    mock.patch.object(engine, "is_fast_drive", return_value=False), \
+                    mock.patch.object(engine, "is_solid_state",
+                                      side_effect=lambda p: src_ssd if p == self.src else dst_ssd), \
+                    mock.patch.object(engine, "ThreadPoolExecutor", side_effect=real) as pool:
+                s = self.run_job(clash="replace")
+                self.assertEqual(s["state"], "done", s["message"])
+                pool.assert_called_once_with(max_workers=expected)
+                self.assertEqual(tree(os.path.join(self.dst, "Photos")), self.before)
+
     def test_refuses_bad_destinations(self):
         self.assertIn("error", engine.check(self.src, os.path.join(self.src, "sub")))      # into itself
         self.assertIn("error", engine.check(self.src, os.path.dirname(self.src)))           # already there

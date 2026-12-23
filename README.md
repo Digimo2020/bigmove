@@ -82,7 +82,7 @@ Digimo Toolbox picks the fastest method for the drives involved. These are measu
 | Copy a 3 GB file, internal SSD → USB SSD | 14 s. The Mac's own `cp` took 16.6 s; the USB drive is the limit |
 
 - **Built-in drives:** the system's own copier (`copyfile` on Mac, `CopyFileEx` on Windows) plus four helper threads for small files.
-- **USB and other external drives:** one file at a time with a plain 8 MB loop. In the measurements the system copier and helper threads were *slower* there.
+- **USB and other external drives (faster since version 1.1.3):** files over 8 MB are read ahead while the earlier pieces are being written, so both drives work at the same time. On a Mac these files also skip the memory cache, which made some long copies stall. When macOS reports that both drives are solid state, files up to 8 MB are copied four at a time. Spinning and unknown drives still get one file at a time, because jumping between files slows them down.
 - **Windows:** always the system copier, the same one File Explorer uses. Files of 1 GB or more going to a fixed drive skip the system cache, as Microsoft recommends for very large files. This path is tested automatically on Windows for correctness, but its speed has not been measured.
 - After copying, everything is flushed to the drive before a move deletes any original.
 

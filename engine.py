@@ -2,7 +2,9 @@
 
 No window code here, so it can be tested on its own.
 """
+import functools
 import os
+import queue
 import shutil
 import sys
 import threading
@@ -13,6 +15,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 CHUNK = 8 * 1024 * 1024          # 8 MB pieces, so progress moves even on one huge file
 SMALL_FILE = 1024 * 1024         # files up to this size are copied a few at a time
 SMALL_WORKERS = 4
+READ_AHEAD = 4                   # pieces read ahead while earlier ones are being written
 
 
 ALLOW_CLONE = True               # macOS: instant copies on the same APFS drive
@@ -176,16 +179,36 @@ def _load_native():
 NATIVE = _load_native()          # None means: use the plain Python copy loop
 
 
+def _mac_disk(path):
+    """What macOS knows about the drive that holds `path`."""
+    top = mount_point(path)
+    return _ask_diskutil(top, os.stat(top).st_dev)
+
+
+@functools.lru_cache(maxsize=32)
+def _ask_diskutil(top, device):
+    """Asking takes a noticeable moment, so each drive is asked only once."""
+    import plistlib
+    import subprocess
+    out = subprocess.run(["diskutil", "info", "-plist", top],
+                         capture_output=True, timeout=10).stdout
+    return plistlib.loads(out)
+
+
+def is_solid_state(path):
+    """True only when macOS says the drive has no spinning disk. A spinning or unknown
+    drive gets one file at a time, because jumping between files slows it down."""
+    try:
+        return sys.platform == "darwin" and _mac_disk(path).get("SolidState") is True
+    except Exception:
+        return False
+
+
 def is_fast_drive(path):
-    """True for a built-in drive. Measured: the system copier and helper threads are
-    faster there, but slower on USB drives, where the plain loop wins."""
+    """True for a built-in drive, where the system copier is the fastest method."""
     try:
         if sys.platform == "darwin":
-            import plistlib
-            import subprocess
-            out = subprocess.run(["diskutil", "info", "-plist", mount_point(path)],
-                                 capture_output=True, timeout=10).stdout
-            return bool(plistlib.loads(out).get("Internal"))
+            return bool(_mac_disk(path).get("Internal"))
         if sys.platform == "win32":
             import ctypes
             drive = os.path.splitdrive(os.path.abspath(path))[0]
@@ -464,12 +487,15 @@ class Job:
         quick = self.mode == "move" and info["same_drive"]
         # Pick the method for these drives (see is_fast_drive):
         #   both built-in      -> system copier + helper threads for small files
-        #   same drive, on Mac -> try an instant clone, else the plain loop
+        #   both solid state   -> helper threads for small files (USB SSDs too)
+        #   same drive, on Mac -> try an instant clone, else our own loop
         #   Windows            -> always the system copier (what Explorer uses)
         fast = is_fast_drive(self.src) and is_fast_drive(self.dst_dir)
         self.clone_only = not fast and sys.platform == "darwin" and info["same_drive"]
         self.use_native = NATIVE is not None and (fast or sys.platform == "win32" or self.clone_only)
-        workers = SMALL_WORKERS if fast else 1
+        ssd = is_solid_state(self.src) and is_solid_state(self.dst_dir)
+        workers = SMALL_WORKERS if fast or ssd else 1
+        small_up_to = max(CHUNK, SMALL_FILE) if ssd else SMALL_FILE    # photo-sized files gain too on SSDs
         moved_ok = []
 
         def one(full, rel, size, d, skip, small):
@@ -510,7 +536,7 @@ class Job:
             pending = set()
             try:
                 for full, rel, size, d, skip in work:
-                    if workers > 1 and size <= SMALL_FILE and not quick:
+                    if workers > 1 and size <= small_up_to and not quick:
                         pending.add(pool.submit(one, full, rel, size, d, skip, True))
                         if len(pending) >= workers * 16:
                             done, pending = wait(pending, return_when=FIRST_COMPLETED)
@@ -605,6 +631,8 @@ class Job:
             return False
 
     def _copy_bytes(self, src, tmp, size):
+        if size > CHUNK:
+            return self._copy_ahead(src, tmp)
         buf = memoryview(bytearray(min(CHUNK, max(size, 65536))))   # one reusable buffer
         written = 0
         try:
@@ -621,6 +649,63 @@ class Job:
         except Exception:
             self._tick(-written)                 # this file will be tried again or reported
             raise
+
+    def _copy_ahead(self, src, tmp):
+        """Big files: a helper reads the next pieces while this thread writes, so the two
+        drives work at the same time instead of taking turns."""
+        empty, filled = queue.Queue(), queue.Queue()
+        for _ in range(READ_AHEAD):
+            empty.put(memoryview(bytearray(CHUNK)))
+        written = 0
+
+        def read(fi):
+            try:
+                while True:
+                    buf = empty.get()
+                    if buf is None:              # the writer has stopped
+                        return
+                    n = fi.readinto(buf)
+                    filled.put((buf, n))
+                    if not n:
+                        return
+            except BaseException as e:           # hand it to the writer, which reports it
+                filled.put((None, e))
+
+        try:
+            with open(src, "rb", buffering=0) as fi, open(tmp, "wb", buffering=0) as fo:
+                _skip_cache(fi)
+                _skip_cache(fo)
+                reader = threading.Thread(target=read, args=(fi,), daemon=True)
+                reader.start()
+                try:
+                    while True:
+                        buf, n = filled.get()
+                        if buf is None:
+                            raise n
+                        if self.cancel_flag.is_set():
+                            raise Cancelled
+                        if not n:
+                            break
+                        fo.write(buf[:n])
+                        written += n
+                        self._tick(n)
+                        empty.put(buf)
+                finally:
+                    empty.put(None)
+                    reader.join()                # before the files are closed
+        except Exception:
+            self._tick(-written)                 # this file will be tried again or reported
+            raise
+
+
+def _skip_cache(f):
+    """Mac: keep a big file out of the memory cache. Filling it makes long copies stall."""
+    if sys.platform == "darwin":
+        import fcntl
+        try:
+            fcntl.fcntl(f, fcntl.F_NOCACHE, 1)
+        except OSError:
+            pass                                 # only a speed hint: the copy works without it
 
 
 def remove_empty_dirs(top):
