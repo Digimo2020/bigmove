@@ -20,6 +20,7 @@ import engine
 import imagebatch
 import imagetool
 import jobqueue
+import account
 import links
 import media
 import pdftool
@@ -30,7 +31,7 @@ import tray
 if sys.platform == "darwin":
     import tray_mac
 
-VERSION = "1.1.10"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.11"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -763,6 +764,53 @@ class Api:
         except ValueError as e:
             return str(e)
 
+    # ---------- Digimo Mail account and team chat ----------
+    _sign_in = None
+
+    def account_state(self):
+        """Who is signed in, or None. The token goes to the chat page only (see ui/app.js)."""
+        d = account.saved()
+        return d and {"name": d.get("name") or "", "token": d["token"], "server": account.SERVER}
+
+    def account_sign_in(self):
+        """Ask for a code and open the browser. {"code", "error"}"""
+        try:
+            self._sign_in = account.SignIn()
+            self._sign_in.open_browser()
+            return {"code": self._sign_in.code, "error": None}
+        except account.Refused as e:
+            return {"code": None, "error": str(e)}
+        except (OSError, KeyError, ValueError, TypeError):
+            return {"code": None, "error": account.NO_ANSWER}
+
+    def account_open_browser(self):
+        if self._sign_in:
+            self._sign_in.open_browser()
+
+    def account_check(self):
+        """Has the person said yes? {"state": waiting, connected, denied, gone or error, "error"}"""
+        if not self._sign_in:
+            return {"state": "gone", "error": None}
+        try:
+            state = self._sign_in.check()
+        except account.Refused as e:
+            state, error = ("waiting", None) if e.code in (429, 502, 503) else ("error", str(e))
+            if state == "error":
+                self._sign_in = None
+            return {"state": state, "error": error}
+        except OSError:
+            return {"state": "waiting", "error": None}       # a short break in the internet: ask again
+        if state != "waiting":
+            self._sign_in = None
+        return {"state": state, "error": None}
+
+    def account_cancel(self):
+        self._sign_in = None
+
+    def account_sign_out(self):
+        """False when Digimo Mail did not hear it (the sign-in is gone from this computer either way)."""
+        return account.sign_out()
+
     # ---------- media library tab ----------
     def media_list(self):
         try:
@@ -858,6 +906,9 @@ def selftest():
                 assert callable(picker_win.pick_color_own_thread)
             if sys.platform == "darwin":
                 assert callable(tray_mac.Tray)          # proves the menu bar icon is packed in
+            store = account.keyring.get_keyring()      # proves the system's safe place for the sign-in is packed in
+            assert store.priority >= 1, "no safe place for the sign-in: " + repr(store)
+            assert os.path.isfile(account.certifi.where()), "missing the list for secure connections"
             import annotate                            # proves the note shapes, colors and Image tool are packed in
             assert annotate.norm_rect((9, 8), (2, 1)) == (2, 1, 9, 8)
             assert colors.parse("#00c6a5") is not None, "color parsing broke"
@@ -947,6 +998,8 @@ def main():
             pass
     api = Api()
     on_mac = sys.platform == "darwin"
+    if on_mac:
+        tray_mac.only_own_page_may_call()
     in_tray = (tray.supported() or on_mac) and "--tray" in sys.argv     # started at sign-in: no window yet
     # On Windows the window always starts hidden: the tray code gives the taskbar the
     # Digimo logo first, then shows the window (unless started quietly at sign-in).

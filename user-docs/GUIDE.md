@@ -16,6 +16,7 @@ Written for version 1.1.10. Made by **Kazi Fahim** at Digimo: [GitHub](https://g
 | [**Stash**](#stash-keep-details-for-forms) | Keep details that you type in forms again and again | Anyone who fills in forms for several people or companies |
 | [**Depot**](#depot-keep-your-media-together) | Keep pictures, videos and sound in one place | Marketing, social media |
 | [**Hub**](#hub-open-your-important-links) | Keep links to documents and websites, sorted in folders | Everyone |
+| [**Chat**](#chat-write-with-your-team) | The team chat of Digimo Mail, inside the app | The Digimo team |
 
 ## Install the app
 
@@ -147,6 +148,28 @@ New to Folio? Click **Sample** for a practice form.
 - To make a new folder, type a new name in **Folder**. A folder without links disappears by itself.
 - Your links are on your computer only. Other people do not see them.
 - A link does not give access. To open a private document, you still need permission from its owner.
+
+## Chat: write with your team
+
+*From version 1.1.11, after Digimo Mail is updated.*
+
+At the bottom left, **Tools** shows the tools and **Chat** shows the team chat. It is the same chat as in Digimo Mail: a message you write in one place appears in the other.
+
+**The first time:**
+
+1. Click **Chat**, then **Sign in with Digimo Mail**. Your browser opens.
+2. Sign in to Digimo Mail as usual.
+3. Check that the browser shows the same code as the app, then click **Connect**.
+4. Go back to the app. Your chat opens.
+
+**Good to know:**
+
+- "Your account cannot use Digimo Toolbox yet" means an administrator must switch on **Digimo Toolbox** for you, under **Settings > Employees**.
+- If you have a workday timer in Digimo Mail, start your workday there first.
+- Never click **Connect** for a code you did not ask for.
+- The app can open your team chat only. It cannot open your e-mail, files or passwords.
+- For calls, voice messages and company files, use Digimo Mail in the browser.
+- **Sign out** is at the bottom right. If you lose a computer, disconnect it in Digimo Mail under **Settings > Security**, or ask an administrator.
 
 ## Your data
 

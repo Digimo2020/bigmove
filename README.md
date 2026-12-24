@@ -18,6 +18,7 @@
 | **Stash** | Keep your name, phone, address and other details, ready to put in a PDF | Filling in forms for several people or companies |
 | **Depot** (version 1.1.10) | Keep pictures, videos and sound in one place | Marketing, social media, anyone with files in many folders |
 | **Hub** (version 1.1.10) | Keep links to documents and websites, sorted in folders | Everyone, for example accounts and marketing |
+| **Chat** (version 1.1.11) | The team chat of Digimo Mail, inside the app | The Digimo team |
 
 **New here? Read the [team guide](user-docs/GUIDE.md).** It explains every tool step by step.
 
@@ -96,6 +97,7 @@ Each tool has its own tab. Since version 1.1.6 they have short names. The **apps
 - **Depot (version 1.1.10).** A library for pictures, videos and sound. Drop files or a whole folder on it, or click **Add**. Depot makes copies in `Pictures\Digimo Toolbox Media`; the originals stay where they are. A file that is already there is not added twice, and two different files with the same name are both kept. Show everything, or only pictures, videos or audio, and click one to open it. Videos, sound and iPhone HEIC pictures show an icon instead of a preview. Depot never deletes anything: click **Folder** and remove files there.
 
 - **Hub (version 1.1.10).** Your links, one click from opening in the browser: Google documents, websites, e-mail addresses. **Add** asks for the link, a name and a folder; type a new folder name to make a folder. The folders are the buttons at the top, and **Search** looks in names, links and folders. A deleted link can be brought back with **Undo** while its message shows. The links stay on this computer. Only web and e-mail links are accepted, so a click can never start a program.
+- **Chat (version 1.1.11).** The bar at the bottom switches between **Tools** and **Chat**. Chat is the same team chat as in Digimo Mail. **Sign in with Digimo Mail** opens your browser: sign in there, compare the short code and click **Connect**. The app never sees your password, and it can open the chat only, not your e-mail or files. It keeps its sign-in in the Mac Keychain or the Windows Credential Manager. An administrator first switches on "Digimo Toolbox" for each person. Calls, voice messages and company files stay in Digimo Mail itself. All other tools work without signing in.
 
 **The Digimo icon** sits in the tray on Windows and in the menu bar on a Mac. Its menu has **Full screen**, **Select area**, **Pick color**, **Capture folder**, all the apps, links to the maker's GitHub and LinkedIn (version 1.1.10), **Digimo Toolbox** and **Quit**; on a Mac also **Last picture**. Closing the window hides it and the app keeps running.
 
@@ -186,6 +188,7 @@ Digimo Toolbox is made by **Kazi Fahim** at Digimo.
 | `pdftool.py` | Folio: draws pages with [pdfium](https://github.com/pypdfium2-team/pypdfium2), writes new files with [pypdf](https://github.com/py-pdf/pypdf). |
 | `stash.py` | Stash: the profiles with saved details, in `stash.json` next to the settings. |
 | `links.py` | Hub: the saved links, in `links.json` next to the settings. |
+| `account.py` | Signing in with Digimo Mail for the chat: a code, a yes in the browser, and a token that opens the chat only. |
 | `media.py` | Depot: the media library, an ordinary folder. |
 | `ui/sample-form.pdf` | The practice form. `tests/make_sample_form.py` makes it. |
 | `user-docs/GUIDE.md` | The guide for the people who use the app. |

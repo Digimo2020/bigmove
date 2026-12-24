@@ -269,3 +269,17 @@ class Tray:
     def _open_last(self):
         if self.last_path and os.path.exists(self.last_path):
             AppKit.NSWorkspace.sharedWorkspace().openURL_(Foundation.NSURL.fileURLWithPath_(self.last_path))
+
+
+def only_own_page_may_call():
+    """The chat is a page of Digimo Mail in a frame. pywebview on a Mac listens to every frame of the window, so without
+    this that page could call the app's own functions (copy, move, open files). Only the app's own page may."""
+    from webview.platforms import cocoa
+    bridge = cocoa.BrowserView.JSBridge
+    original = bridge.userContentController_didReceiveScriptMessage_
+
+    def userContentController_didReceiveScriptMessage_(self, controller, message):
+        if message.frameInfo().isMainFrame():
+            original(self, controller, message)
+
+    objc.classAddMethods(bridge, [userContentController_didReceiveScriptMessage_])

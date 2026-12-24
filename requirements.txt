@@ -2,3 +2,5 @@ pywebview>=5
 pillow>=10
 pypdf>=6
 pypdfium2>=5
+keyring>=25
+certifi

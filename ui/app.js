@@ -575,6 +575,7 @@
   const MAX_TABS = 8;
 
   function setTool(id, focus) {
+    setMode("tools");
     if (!TOOLS.some((t) => t.id === id)) id = TOOLS[0].id;
     body.dataset.tool = id;
     localStorage.setItem("bm-tool", id);
@@ -2070,6 +2071,92 @@
   $("capSplit").addEventListener("dblclick", () => { root.style.removeProperty("--cap-left"); localStorage.removeItem("dt-cap-left"); });
 
   $("recent").addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) api.open_file(b.dataset.path); });
+
+  // ---------- chat: the team chat page of Digimo Mail, in a frame ----------
+  // The page gets the app's own limited token by message, only after it says it is ready, and only at its own address.
+  let chFrame = null, chWho = null, chTimer = 0, chTry = 0;
+  const chDark = () => getComputedStyle(root).colorScheme === "dark";
+  function setMode(m) {
+    body.dataset.mode = m;
+    document.querySelectorAll(".dock-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === m)));
+    $("barWho").hidden = $("barOut").hidden = m !== "chat" || !chWho;
+    if (m === "chat" && !chWho && !chTimer) chOpen();
+    if (m === "chat" && chFrame) chFrame.focus();
+  }
+  function chCard(o) {       // the card in the middle: sign in, or the code to compare
+    $("chatIn").hidden = false;
+    $("chatLoad").hidden = true;
+    $("chatText").textContent = o.text;
+    $("chatCode").textContent = o.code || "";
+    $("chatCode").hidden = !o.code;
+    $("chatErr").textContent = o.error || "";
+    $("chatErr").hidden = !o.error;
+    $("chatCancel").hidden = !o.code;
+    $("chatGo").textContent = o.code ? "Open browser again" : "Sign in with Digimo Mail";
+    $("chatGo").disabled = false;
+  }
+  const chAsk = (error) => chCard({ text: "Write with your team here. Your browser opens so you can sign in.", error });
+  function chClose() {
+    if (chFrame) chFrame.remove();
+    chFrame = chWho = null;
+    $("chatN").hidden = true;
+    $("barWho").hidden = $("barOut").hidden = true;
+  }
+  async function chOpen() {
+    chClose();
+    const who = await api.account_state();
+    if (!who) return chAsk();
+    chWho = who;
+    $("chatIn").hidden = true;
+    $("chatLoad").hidden = false;
+    $("chatLoad").textContent = "Loading chat…";
+    $("barWho").textContent = who.name;
+    chFrame = document.createElement("iframe");
+    chFrame.title = "Team chat";
+    chFrame.className = "wait";
+    // no way to replace the app's own window, and no microphone or camera
+    chFrame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads");
+    chFrame.setAttribute("allow", "clipboard-write; autoplay");
+    chFrame.src = who.server + "/toolbox/chat";
+    $("chat").appendChild(chFrame);
+    const mine = chFrame;
+    setTimeout(() => { if (mine === chFrame && mine.classList.contains("wait")) $("chatLoad").textContent = "The chat does not open. Check your internet connection. It keeps trying."; }, 15000);
+    setMode(body.dataset.mode);
+  }
+  const chSend = () => { if (chFrame) chFrame.contentWindow.postMessage({ type: "digimo-toolbox", token: chWho.token, dark: chDark() }, new URL(chWho.server).origin); };
+  addEventListener("message", (e) => {
+    if (!chFrame || e.source !== chFrame.contentWindow || e.origin !== new URL(chWho.server).origin || !e.data || e.data.type !== "digimo-chat") return;
+    if (e.data.ready) { chSend(); chFrame.classList.remove("wait"); $("chatLoad").hidden = true; }
+    if (Number.isInteger(e.data.unread)) { $("chatN").textContent = e.data.unread > 99 ? "99+" : e.data.unread; $("chatN").hidden = e.data.unread < 1; }
+    if (e.data.expired) { chClose(); api.account_sign_out(); chAsk("You were signed out. Sign in again."); }
+  });
+  new MutationObserver(chSend).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", chSend);
+  function chStop() { clearTimeout(chTimer); chTimer = 0; chTry++; }
+  async function chSignIn() {
+    $("chatGo").disabled = true;
+    const r = await api.account_sign_in();
+    if (r.error) return chAsk(r.error);
+    chCard({ text: "Your browser is open. Sign in there, check that it shows this code, and click Connect.", code: r.code });
+    const mine = ++chTry;
+    const again = async () => {
+      const c = await api.account_check();
+      if (mine !== chTry) return;
+      if (c.state === "waiting") { chTimer = setTimeout(again, 2000); return; }
+      chTimer = 0;
+      if (c.state === "connected") return chOpen();
+      chAsk(c.state === "denied" ? "You chose Cancel in the browser." : c.error || "The code is too old. Try again.");
+    };
+    chTimer = setTimeout(again, 2000);
+  }
+  $("chatGo").onclick = () => (chTimer ? api.account_open_browser() : chSignIn());
+  $("chatCancel").onclick = () => { chStop(); api.account_cancel(); chAsk(); };
+  $("barOut").onclick = async () => {
+    chClose();
+    const heard = await api.account_sign_out();
+    chAsk(heard ? "" : "Signed out here. Digimo Mail did not answer, so this computer may still be in its list.");
+  };
+  document.querySelector(".dock-tabs").addEventListener("click", (e) => { const b = e.target.closest(".dock-btn"); if (b) setMode(b.dataset.mode); });
 
   // ---------- connect to Python (or a demo when opened in a browser) ----------
   function ready(a) {
