@@ -19,6 +19,8 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 3. Shift has one action bar at the bottom. It never scrolls away, and the main button is on the right.
 4. The other tools have controls on the left (264 px) and the result on the right.
    Stash is a plain list of rows under its profile buttons, because its details are the result.
+   Folio has four places: whose details and how to save on the left, tools in a rail beside the page, pages down the right side, zoom below.
+   Tools in the rail are an icon with one word. The first card on the left always shows the options of the chosen tool, so nothing covers the page.
    In Folio, **Save** changes the original and **Export** makes a new file. Export is the filled button, because it cannot lose anything.
 5. One filled button per step. Everything else is outlined.
 6. The Activity panel is closed until it is opened, or until something goes wrong.

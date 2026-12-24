@@ -222,6 +222,23 @@ def _text_ops(box, rotation, item, font):
     return "\n".join(out + ["ET"])
 
 
+def _pen_ops(box, rotation, item):
+    """A line drawn by hand. item["pts"] are parts of its own box (x, y, w, h), like on the screen,
+    and the curve is the same one: through the middles, bent by the points."""
+    sw, sh = _seen(box, rotation)
+    pts = [to_page(box, rotation, (item["x"] + px * item["w"]) * sw, sh - (item["y"] + py * item["h"]) * sh)
+           for px, py in item["pts"]]
+    if not pts:
+        raise ValueError("An empty drawing.")
+    at = pts[0]
+    out = ["1 J 1 j %.3f w %s RG" % (float(item["size"]), _rgb(item["color"])), "%s m" % _nums(at)]
+    for bend, after in zip(pts[1:], pts[2:]):
+        to = ((bend[0] + after[0]) / 2, (bend[1] + after[1]) / 2)
+        out.append("%s c" % _nums([p + (q - p) * 2 / 3 for end in (at, to) for p, q in zip(end, bend)] + list(to)))
+        at = to
+    return "\n".join(out + ["%s l S" % _nums(pts[-1])])
+
+
 def _draw(writer, page, group, name, ref, ops):
     """Draw on top of the page. The old drawing is wrapped so it cannot move the new one.
     ref is what `name` stands for in the page's list of fonts, pictures and so on."""
@@ -246,7 +263,7 @@ def _draw(writer, page, group, name, ref, ops):
 
 
 def _add_items(writer, pages, items):
-    """Signatures, logos, texts and highlights, in the order they were added."""
+    """Signatures, logos, texts, highlights and drawings, in the order they were added."""
     for n, item in enumerate(items):
         kind, name = item.get("kind", "image"), "/Digimo%d" % n
         if kind == "text":
@@ -255,9 +272,10 @@ def _add_items(writer, pages, items):
             ref = _put(writer, DictionaryObject({
                 NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
                 NameObject("/BaseFont"): NameObject("/" + face), NameObject("/Encoding"): NameObject("/WinAnsiEncoding")}))
-        elif kind == "mark":
+        elif kind in ("mark", "pen"):
             group = "/ExtGState"
-            ref = _put(writer, DictionaryObject({NameObject("/BM"): NameObject("/Multiply")}))
+            blend = "/Multiply" if kind == "mark" else "/Normal"
+            ref = _put(writer, DictionaryObject({NameObject("/BM"): NameObject(blend)}))
         else:
             group, ref = "/XObject", _stamp_image(writer, item["image"])
         for at, original in enumerate(pages):
@@ -268,6 +286,8 @@ def _add_items(writer, pages, items):
             box = tuple(float(v) for v in (b.left, b.bottom, b.right, b.top))
             if kind == "text":
                 ops = _text_ops(box, turn, item, name)
+            elif kind == "pen":
+                ops = "%s gs\n%s" % (name, _pen_ops(box, turn, item))
             else:
                 sw, sh = _seen(box, turn)
                 ratio = item["w"] * sw / (item["h"] * sh) if kind == "mark" else item["image"].width / item["image"].height
@@ -601,8 +621,8 @@ class Pdf:
     def build(self, pages=None, items=(), level=None, values=None):
         """The new file as bytes. pages: page numbers from 0, in order (None = all).
         items: signatures and logos {"image": Pillow picture, "x", "y", "w"}, texts {"kind": "text",
-        "text", "x", "y", "size", "color"} and highlights {"kind": "mark", "x", "y", "w", "h",
-        "color"}, each with "page": a number, or None for every page.
+        "text", "x", "y", "size", "color"}, highlights {"kind": "mark", "x", "y", "w", "h", "color"}
+        and drawings {"kind": "pen", the same and "size", "pts"}, each with "page": a number, or None for every page.
         values: what to fill in on a form, {name of the box: text}."""
         count = len(self.sizes)
         pages = list(range(count)) if pages is None else [int(p) for p in pages]

@@ -1264,7 +1264,7 @@
 
   // ---------- PDF tool ----------
   // Pages keep their number from the opened file (i). Deleted ones are only marked until Save.
-  const pd = { info: null, pages: [], cur: 0, undo: [], items: [], values: {}, on: null, field: null, mode: "", filled: {}, sampleWho: false, level: "", busy: false, timer: null, run: 0, seen: null };
+  const pd = { info: null, pages: [], cur: 0, undo: [], items: [], values: {}, on: null, field: null, mode: "", filled: {}, sampleWho: false, level: "", zoom: 0, drawn: 0, busy: false, timer: null, run: 0, seen: null };
   const pdLeft = () => pd.pages.filter((p) => !p.gone);
   const pdPicked = () => { const t = pdLeft().filter((p) => p.tick); return t.length ? t : pdLeft().filter((p) => p.i === pd.cur); };
   function pdNote(text, bad, path) {
@@ -1284,24 +1284,25 @@
     Object.assign(pd, { info: r, pages: r.pages.map((s, i) => ({ i, w: s.w, h: s.h, tick: false, gone: false })), cur: 0, undo: [], items: [], values: {}, filled: {}, on: null, field: null, saved: false });
     $("pdfFields").innerHTML = "";                       // the boxes of the PDF that was open before
     pd.sampleWho = !!r.sample && !st.items.some((i) => i.value.trim());
+    pd.zoom = 0;
     pdMode(""); pdPills();
-    $("pdfSteps").disabled = false; $("pdfDrop").hidden = true; $("pdfPage").hidden = false; $("pdfThumbs").hidden = false; $("pdfZoom").hidden = false;
+    $("pdfSteps").disabled = false; $("pdfDrop").hidden = true; $("pdfPage").hidden = false; $("pdfPages").hidden = false; $("pdfFoot").hidden = false; $("pdfTools").disabled = false;
     pdNote(r.signed ? "This PDF has a digital signature. A new copy will not keep it."
       : r.sample ? "This is a practice form. Choose a profile to fill it in." : r.form ? "This PDF is a form. Choose a profile to fill it in." : "");
     pdThumbs(); pdShow(0);
   }
   function pdThumbs() {
     if (pd.seen) pd.seen.disconnect();
-    $("pdfThumbs").innerHTML = pdLeft().map((p) => `<div class="thumb" data-i="${p.i}"><button class="view-page" aria-label="Page ${p.i + 1}"></button>` +
-      `<input type="checkbox" aria-label="Tick page ${p.i + 1}"${p.tick ? " checked" : ""}><span>${p.i + 1}</span></div>`).join("");
+    $("pdfThumbs").innerHTML = pdLeft().map((p) => `<div class="thumb" data-i="${p.i}"><button class="view-page" style="aspect-ratio:${p.w}/${p.h}" aria-label="Page ${p.i + 1}"></button>` +
+      `<input type="checkbox" aria-label="Tick page ${p.i + 1}"${p.tick ? " checked" : ""}><button class="bin" title="Delete this page" aria-label="Delete page ${p.i + 1}"><svg><use href="#i-trash"/></svg></button><span>${p.i + 1}</span></div>`).join("");
     // Small pictures are drawn only when they scroll into sight, so a long PDF opens at once.
     const fill = async (t) => {
       const p = pd.pages[+t.dataset.i], info = pd.info;
-      p.thumb = p.thumb || await api.pdf_page(p.i, 108);
+      p.thumb = p.thumb || await api.pdf_page(p.i, 150);
       if (p.thumb && info === pd.info) t.querySelector(".view-page").innerHTML = `<img src="${p.thumb}" alt="">`;
     };
     pd.seen = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { pd.seen.unobserve(e.target); fill(e.target); } }),
-      { root: $("pdfThumbs"), rootMargin: "0px 200px" });
+      { root: $("pdfThumbs"), rootMargin: "200px 0px" });
     document.querySelectorAll(".thumb").forEach((t, n) => { if (n < 12 || pd.pages[+t.dataset.i].thumb) fill(t); else pd.seen.observe(t); });
     pdMark();
   }
@@ -1314,10 +1315,10 @@
     });
     $("pdfCount").textContent = ticked ? `${ticked} of ${left.length}` : left.length;
     $("pdfUndo").disabled = !pd.undo.length;
-    $("pdfDelete").disabled = pdPicked().length >= left.length;
-    $("pdfSplit").disabled = left.length < 2;
+    $("pdfDelete").disabled = pd.busy || pdPicked().length >= left.length;
+    $("pdfSplit").disabled = pd.busy || left.length < 2;
     $("pdfSave").disabled = pd.busy || (!pd.saved && !pd.level && !pd.items.length && !Object.keys(pd.values).length && left.length === pd.pages.length);
-    $("pdfExport").disabled = pd.busy;
+    for (const id of ["pdfExport", "pdfExtract"]) $(id).disabled = pd.busy;
     $("pdfInfo").textContent = pd.info ? `${pd.info.name} · ${pd.info.bytes_text}` : "";
   }
   async function pdShow(i) {
@@ -1326,40 +1327,83 @@
     const run = ++pd.run, img = $("pdfPrev");
     img.alt = "Page " + (i + 1);
     if (pd.pages[i].thumb) img.src = pd.pages[i].thumb; else img.removeAttribute("src");
-    $("pdfStage").scrollTop = 0;
+    $("pdfStage").scrollTop = $("pdfStage").scrollLeft = 0;
     pdFit(); pdPaint(); pdFields();
     const t = document.querySelector(`.thumb[data-i="${i}"]`);
-    if (t) {                                  // sideways only: the window itself must not jump
-      const row = $("pdfThumbs"), a = t.offsetLeft - row.offsetLeft, b = a + t.offsetWidth;
-      if (a < row.scrollLeft) row.scrollLeft = a - 8; else if (b > row.scrollLeft + row.clientWidth) row.scrollLeft = b - row.clientWidth + 8;
+    if (t) {                                  // only this list: the window itself must not jump
+      const list = $("pdfThumbs"), a = t.offsetTop - list.offsetTop, b = a + t.offsetHeight;
+      if (a < list.scrollTop) list.scrollTop = a - 8; else if (b > list.scrollTop + list.clientHeight) list.scrollTop = b - list.clientHeight + 8;
     }
-    const url = await api.pdf_page(i, 1400);
-    if (run !== pd.run) return;
-    if (url) img.src = url; else pdNote("This page cannot be shown.", true);
+    if (!await pdPicture() && run === pd.run) pdNote("This page cannot be shown.", true);
   }
+  // The picture of the page, drawn finer when it is zoomed in.
+  async function pdPicture() {
+    const run = pd.run, page = pd.cur, width = Math.max(1400, Math.min(2400, Math.round($("pdfPage").clientWidth * devicePixelRatio)));
+    pd.drawn = width;
+    const url = await api.pdf_page(page, width);
+    if (url && run === pd.run && width === pd.drawn) $("pdfPrev").src = url;
+    return url;
+  }
+
+  // --- zoom: 0 fits the whole page, 1 is the real size on paper ---
+  const ZOOM = [0.25, 4], REAL = 96 / 72;
+  const pdZoomNow = () => pdScale() / REAL;
   function pdFit() {
     if (!pd.info) return;
     const st = $("pdfStage"), p = pd.pages[pd.cur], sw = st.clientWidth - 28, sh = st.clientHeight - 28;
     if (sw < 40 || sh < 40) return;
-    const k = pd.zoom ? Math.max(sw / p.w, 1.1) : Math.min(sw / p.w, sh / p.h);
+    const k = pd.zoom ? pd.zoom * REAL : Math.min(sw / p.w, sh / p.h);
     $("pdfPage").style.width = p.w * k + "px"; $("pdfPage").style.height = p.h * k + "px";
     document.querySelectorAll(".stamp[data-id]").forEach((el) => { const s = pdStampOf(el); if (s) pdStyle(el, s); });      // not drawn again: someone may be typing
     pdPlace();
+    const now = k / REAL, text = Math.round(now * 100) + "%", bar = $("pdfZoomBar");
+    bar.value = 100 * Math.log(now / ZOOM[0]) / Math.log(ZOOM[1] / ZOOM[0]); bar.setAttribute("aria-valuetext", text);
+    $("pdfZoomText").textContent = text; $("pdfZoomFit").setAttribute("aria-pressed", String(!pd.zoom));
+    $("pdfZoomOut").disabled = now <= ZOOM[0] * 1.001; $("pdfZoomIn").disabled = now >= ZOOM[1] * 0.999;
+    clearTimeout(pd.finer);
+    if (Math.min(2400, p.w * k * devicePixelRatio) > pd.drawn * 1.05) pd.finer = setTimeout(pdPicture, 200);
   }
   new ResizeObserver(pdFit).observe($("pdfStage"));
-  $("pdfZoom").onclick = () => {
-    const st = $("pdfStage");
-    pd.zoom = !pd.zoom; $("pdfZoom").setAttribute("aria-pressed", String(pd.zoom)); st.classList.toggle("zoomed", pd.zoom);
+  // Zooms around a spot in the window: the mouse, the thing that is chosen, or the middle.
+  function pdZoom(z, at) {
+    if (!pd.info) return;
+    const st = $("pdfStage"), page = $("pdfPage"), on = pdEl(pd.on), box = (on || st).getBoundingClientRect(), was = page.getBoundingClientRect();
+    at = at || { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    const fx = (at.x - was.left) / was.width, fy = (at.y - was.top) / was.height;
+    pd.zoom = z && clampN(z, ...ZOOM);
+    st.classList.toggle("zoomed", !!pd.zoom);
     pdFit();
-    const at = pdEl(pd.on);
-    if (at) at.scrollIntoView({ block: "center", inline: "nearest" }); else st.scrollTop = 0;
-  };
+    if (!pd.zoom) { st.scrollTop = st.scrollLeft = 0; return; }
+    const now = page.getBoundingClientRect();
+    st.scrollLeft += now.left + fx * now.width - at.x; st.scrollTop += now.top + fy * now.height - at.y;
+  }
+  $("pdfZoomIn").onclick = () => pdZoom(pdZoomNow() * 1.25);
+  $("pdfZoomOut").onclick = () => pdZoom(pdZoomNow() / 1.25);
+  $("pdfZoomFit").onclick = () => pdZoom(0);
+  $("pdfZoomBar").oninput = (e) => pdZoom(ZOOM[0] * (ZOOM[1] / ZOOM[0]) ** (e.target.value / 100));
+  // Two fingers on the trackpad, or Ctrl or Cmd with the wheel.
+  $("pdfStage").addEventListener("wheel", (e) => {
+    if (!pd.info || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    pdZoom(pdZoomNow() * Math.exp(-clampN(e.deltaY, -50, 50) / 100), { x: e.clientX, y: e.clientY });
+  }, { passive: false });
+  addEventListener("keydown", (e) => {
+    $("pdfStage").classList.toggle("shifted", e.shiftKey);
+    if (!(e.ctrlKey || e.metaKey) || document.body.dataset.tool !== "pdf" || !pd.info || $("pdfPad").open) return;
+    const go = { "+": 1.25, "=": 1.25, "-": 0.8, "0": 0 }[e.key];
+    if (go === undefined) return;
+    e.preventDefault(); pdZoom(go && pdZoomNow() * go);
+  });
+  addEventListener("keyup", (e) => $("pdfStage").classList.toggle("shifted", e.shiftKey));
 
-  // --- things on the page: signature, logo, text and highlights ---
+  // --- things on the page: signature, logo, text, highlights and drawings ---
   // x, y, w and h are parts of the page, so they fit any size. The y of a text is the bottom of its
   // first line of letters; its size is in points, like in the PDF.
   const FACES = { sans: "Helvetica, Arial, sans-serif", serif: "'Times New Roman', Times, serif", mono: "'Courier New', Courier, monospace" };
   const INKS = { text: { "#000000": "Black", "#1d4ed8": "Blue", "#c81e1e": "Red" }, mark: { "#ffe14d": "Yellow", "#a5f08a": "Green", "#ffb3d1": "Pink" } };
+  INKS.pen = INKS.text;
+  const LOOK = { text: { color: "#000000", size: 12 }, mark: { color: "#ffe14d" }, pen: { color: "#1d4ed8", size: 2 } };      // for the next one
+  const SIZES = { text: [4, 144], pen: [1, 20] };
   const pdScale = () => $("pdfPage").clientWidth / pd.pages[pd.cur].w;        // points to pixels
   const faceOf = (s, size) => `${s.italic ? "italic " : ""}${s.bold ? "bold " : ""}${size}px ${FACES[s.font] || FACES.sans}`;
   const measure = document.createElement("canvas").getContext("2d");
@@ -1371,7 +1415,8 @@
   function pdHold(s) {                       // keep it whole and on the page
     const p = pd.pages[pd.cur];
     if (s.kind === "text") { s.x = clampN(s.x, 0, 0.98); s.y = clampN(s.y, s.size * 0.7 / p.h, 1); return; }
-    if (s.kind === "mark") { s.w = clampN(s.w, 0.005, 1); s.h = clampN(s.h, 0.003, 1); } else {
+    if (s.kind === "pen") { s.w = clampN(s.w, 0.001, 1); s.h = clampN(s.h, 0.001, 1); }
+    else if (s.kind === "mark") { s.w = clampN(s.w, 0.005, 1); s.h = clampN(s.h, 0.003, 1); } else {
       s.w = clampN(s.w, 0.03, Math.min(1, s.ratio * p.h / p.w)); s.h = s.w * p.w / s.ratio / p.h;
     }
     s.x = clampN(s.x, 0, 1 - s.w); s.y = clampN(s.y, 0, Math.max(0, 1 - s.h));
@@ -1386,8 +1431,12 @@
     }
     st.top = s.y * 100 + "%"; st.width = s.w * 100 + "%";
     if (s.kind === "mark") { st.height = s.h * 100 + "%"; st.background = s.color; }
+    if (s.kind === "pen") { st.height = s.h * 100 + "%"; st.stroke = s.color; el.querySelector("path").style.strokeWidth = s.size * pdScale() + "px"; }
   }
-  const NAMES = { image: "Picture", text: "Text", mark: "Highlight" };
+  // The line of a drawing: through the middles, bent by the points. pdftool.py draws the same one.
+  const penPath = (pts) => `M${pts[0]}` + pts.slice(1, -1).map((p, n) => `Q${p} ${(p[0] + pts[n + 2][0]) / 2},${(p[1] + pts[n + 2][1]) / 2}`).join("") + `L${pts[pts.length - 1]}`;
+  const penInk = (pts) => `<svg class="ink" viewBox="0 0 1 1" preserveAspectRatio="none"><path d="${penPath(pts)}"/><path class="hit" d="${penPath(pts)}"/></svg>`;
+  const NAMES = { image: "Picture", text: "Text", mark: "Highlight", pen: "Drawing" };
   function pdPaint() {
     const box = $("pdfStamps");
     box.innerHTML = "";
@@ -1403,7 +1452,7 @@
       } else {
         el.tabIndex = 0; el.setAttribute("role", "group");
         el.setAttribute("aria-label", NAMES[s.kind] + ". Arrow keys move it, Delete removes it.");
-        el.innerHTML = (s.kind === "image" ? `<img src="${s.preview}" alt="" draggable="false">` : "") + `<i></i>` + x;
+        el.innerHTML = (s.kind === "image" ? `<img src="${s.preview}" alt="" draggable="false">` : s.kind === "pen" ? penInk(s.pts) : "") + `<i></i>` + x;
       }
       pdStyle(el, s); box.append(el);
     }
@@ -1419,15 +1468,19 @@
     }
     pd.on = s && pd.items.includes(s) ? s : null;
     document.querySelectorAll(".stamp").forEach((el) => el.classList.toggle("on", !!pd.on && el.dataset.id === pd.on.id));
-    const inks = pd.on ? INKS[pd.on.kind] : pd.mode === "mark" ? INKS.mark : null, now = pd.on ? pd.on.color : pd.ink || "#ffe14d";
+    const kind = pd.on ? pd.on.kind : pd.mode, inks = INKS[kind], now = pd.on || LOOK[pd.mode] || {};
+    $("pdfToolName").textContent = pd.on ? NAMES[kind] : pd.mode ? pd.mode[0].toUpperCase() + pd.mode.slice(1) : "Move";
+    $("pdfHint").textContent = HINTS[pd.mode]; $("pdfHint").hidden = !!pd.on;
     $("pdfOpts").hidden = !pd.on && !inks;
-    $("pdfColors").innerHTML = inks ? Object.entries({ ...inks, ...(inks[now] ? {} : { [now]: "Same" }) }).map(([c, name]) =>
-      `<button data-c="${c}" class="${c === now ? "on" : ""}" style="background:${c}" title="${name}" aria-label="${name}"></button>`).join("") : "";
-    $("pdfSizes").hidden = !pd.on || pd.on.kind !== "text";
-    if (pd.on && pd.on.kind === "text") $("pdfSize").textContent = Math.round(pd.on.size);
+    $("pdfColors").innerHTML = inks ? Object.entries({ ...inks, ...(inks[now.color] ? {} : { [now.color]: "Same" }) }).map(([c, name]) =>
+      `<button data-c="${c}" class="${c === now.color ? "on" : ""}" style="background:${c}" title="${name}" aria-label="${name}" aria-pressed="${c === now.color}"></button>`).join("") : "";
+    $("pdfSizes").hidden = !SIZES[kind];
+    $("pdfSize").textContent = Math.round(now.size) || "";
     $("pdfAllRow").hidden = !pd.on || !!pd.on.edit; $("pdfAll").checked = !!pd.on && pd.on.page === null;
     pdMark();
   }
+  const HINTS = { "": "Drag things to move them.", zoom: "Click to zoom in, Shift-click to zoom out.", text: "Click on the page and type.",
+    edit: "Click a line to change it.", mark: "Click a line, or drag a box.", pen: "Draw on the page." };
   function pdMode(mode) {
     pd.mode = mode; $("pdfPage").dataset.mode = mode;
     $("pdfTools").querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
@@ -1462,16 +1515,15 @@
     pdMode("");
     pdPut({ kind: "image", pic: r.id, ratio: r.ratio, preview: r.preview, w: 0.3, ...(name === "Signature" ? { x: 0.6, y: 0.82 } : { x: 0.06, y: 0.04 }) });
   }
-  const pdText = (s) => pdPut({ kind: "text", text: "", size: 12, color: "#000000", font: "sans", ...s });
+  const pdText = (s) => pdPut({ kind: "text", text: "", ...LOOK.text, font: "sans", ...s });
 
   // --- change text that is already there ---
   async function pdTakeOut(page) {           // tell Python which old lines are being replaced, and show the page again
     const err = await api.pdf_take_out(pd.items.filter((s) => s.edit).map((s) => [s.edit.page, ...s.edit.at]));
     pd.pages[page].thumb = null;
-    const url = await api.pdf_page(page, 1400);
-    if (url && pd.cur === page) $("pdfPrev").src = url;
+    if (pd.cur === page) await pdPicture();
     const t = document.querySelector(`.thumb[data-i="${page}"] img`);
-    if (t) t.src = pd.pages[page].thumb = await api.pdf_page(page, 108) || t.src;
+    if (t) t.src = pd.pages[page].thumb = await api.pdf_page(page, 150) || t.src;
     return err;
   }
   async function pdEdit(at) {
@@ -1497,7 +1549,7 @@
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   }
   function pdDraw(e) {                       // the highlighter: drag a box, or click a line of text
-    const from = pdAt(e), page = pd.cur, el = document.createElement("div"), color = pd.ink || "#ffe14d";
+    const from = pdAt(e), page = pd.cur, el = document.createElement("div"), color = LOOK.mark.color;
     const box = (p) => ({ x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), w: Math.abs(p.x - from.x), h: Math.abs(p.y - from.y) });
     el.className = "stamp mark draft"; $("pdfStamps").append(el);
     pdDrag(e, (m) => pdStyle(el, { kind: "mark", color, ...box(pdAt(m)) }), async (u) => {
@@ -1512,6 +1564,29 @@
       if (pd.mode === "mark") pdSelect(null);      // ready for the next one
     });
   }
+  function pdPen(e) {                        // draw by hand; every line is one thing
+    const r = $("pdfPage").getBoundingClientRect(), pts = [], el = document.createElement("div"), page = pd.cur;
+    el.className = "stamp pen draft"; $("pdfStamps").append(el);
+    const add = (m) => {
+      const p = pdAt(m), last = pts[pts.length - 1];
+      if (last && Math.hypot((p.x - last[0]) * r.width, (p.y - last[1]) * r.height) < 2) return;
+      pts.push([p.x, p.y]);
+      el.innerHTML = penInk(pts); pdStyle(el, { kind: "pen", x: 0, y: 0, w: 1, h: 1, ...LOOK.pen });
+    };
+    add(e);
+    pdDrag(e, add, () => {
+      el.remove();
+      if (page !== pd.cur) return;
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+      const w = Math.max(Math.max(...xs) - x, 0.001), h = Math.max(Math.max(...ys) - y, 0.001);
+      pdPut({ kind: "pen", ...LOOK.pen, x, y, w, h, pts: pts.map((p) => [(p[0] - x) / w, (p[1] - y) / h].map((n) => +n.toFixed(4))) });
+      if (pd.mode === "pen") pdSelect(null);       // ready for the next one
+    });
+  }
+  function pdPan(e) {                        // drag the zoomed page around
+    const st = $("pdfStage"), x = st.scrollLeft, y = st.scrollTop;
+    pdDrag(e, (m) => { st.scrollLeft = x + e.clientX - m.clientX; st.scrollTop = y + e.clientY - m.clientY; });
+  }
   $("pdfStage").addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !pd.info) return;
     const onPage = e.target.closest("#pdfPage");
@@ -1519,12 +1594,14 @@
       e.preventDefault();
       const at = pdAt(e);
       if (pd.mode === "mark") pdDraw(e);
+      else if (pd.mode === "pen") pdPen(e);
+      else if (pd.mode === "zoom") pdZoom(pdZoomNow() * (e.shiftKey || e.altKey ? 1 / 1.5 : 1.5), { x: e.clientX, y: e.clientY });
       else if (pd.mode === "edit") pdEdit(at);
       else { pdMode(""); pdText({ x: at.x, y: at.y + 4 / pd.pages[pd.cur].h }); }
       return;
     }
     const el = e.target.closest(".stamp");
-    if (!el) { if (!e.target.closest("#pdfFields")) { pdSelect(null); pd.field = null; if (document.activeElement !== document.body) document.activeElement.blur(); } return; }
+    if (!el) { if (!e.target.closest("#pdfFields")) { pdSelect(null); pd.field = null; if (document.activeElement !== document.body) document.activeElement.blur(); if (onPage && pd.zoom) { e.preventDefault(); pdPan(e); } } return; }
     const s = pdStampOf(el);
     if (!s || e.target.closest(".off")) return;
     const typing = s.kind === "text" && !e.target.closest(".grab");
@@ -1538,7 +1615,7 @@
       if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 3) return;
       moved = true;
       if (!grow) { s.x = was.x + dx; s.y = was.y + dy; }
-      else if (s.kind === "mark") { s.w = Math.min(was.w + dx, 1 - s.x); s.h = Math.min(was.h + dy, 1 - s.y); }
+      else if (s.kind !== "image") { s.w = Math.min(was.w + dx, 1 - s.x); s.h = Math.min(was.h + dy, 1 - s.y); }
       else s.w = Math.min(was.w + dx, 1 - s.x, (1 - s.y) * s.ratio * rc.height / rc.width);
       pdHold(s);
       const now = pdEl(s);
@@ -1563,15 +1640,17 @@
   $("pdfColors").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (!pd.on || pd.on.kind === "mark") pd.ink = b.dataset.c;
+    const kind = pd.on ? pd.on.kind : pd.mode;
+    if (!pd.on || !pd.on.edit) LOOK[kind].color = b.dataset.c;
     if (pd.on) { pd.on.color = b.dataset.c; pdStyle(pdEl(pd.on), pd.on); }
     pdSelect(pd.on);
   });
   $("pdfSizes").addEventListener("click", (e) => {
-    const b = e.target.closest("button"), s = pd.on;
+    const b = e.target.closest("button"), s = pd.on || LOOK[pd.mode], kind = pd.on ? s.kind : pd.mode;
     if (!b || !s) return;
-    s.size = clampN(Math.round(s.size) + +b.dataset.step, 4, 144);
-    pdHold(s); pdStyle(pdEl(s), s); pdSelect(s);
+    s.size = clampN(Math.round(s.size) + +b.dataset.step, ...SIZES[kind]);
+    if (pd.on) { if (!s.edit) LOOK[kind].size = s.size; pdHold(s); pdStyle(pdEl(s), s); }
+    pdSelect(pd.on);
   });
   $("pdfAll").onchange = (e) => { if (pd.on) { pd.on.page = e.target.checked ? null : pd.cur; pdPaint(); } };
   $("pdfLogo").onclick = async () => pdAdd(await api.pdf_logo(), "Logo");
@@ -1581,9 +1660,10 @@
   async function pdOut() {
     const out = [];
     for (const s of pd.items) {
-      const { kind, page, x, y, w, h, color } = s;
+      const { kind, page, x, y, w, h, color, size, pts } = s;
       if (kind === "image") out.push({ kind, id: s.pic, page, x, y, w });
       else if (kind === "mark") out.push({ kind, page, x, y, w, h, color });
+      else if (kind === "pen") out.push({ kind, page, x, y, w, h, color, size, pts });
       else if (!s.text.trim()) continue;
       else if (PLAIN.test(s.text)) out.push({ kind, page, x, y, color, size: s.size, text: s.text, font: s.font, bold: !!s.bold, italic: !!s.italic });
       else {                                 // other alphabets: the PDF's own fonts lack them, so they go in as a picture
@@ -1760,17 +1840,19 @@
     if (!f) { pdNote("Drop a PDF here.", true); return; }
     api.pdf_open(f.path).then(pdLoad);
   }
-  $("pdfThumbs").addEventListener("click", (e) => { const b = e.target.closest(".view-page"); if (b) { pd.on = null; pdShow(+b.parentNode.dataset.i); } });
-  $("pdfThumbs").addEventListener("change", (e) => { pd.pages[+e.target.closest(".thumb").dataset.i].tick = e.target.checked; pdMark(); });
-  $("pdfDelete").onclick = () => {
-    const go = pdPicked();
+  function pdLeaveOut(go) {
     if (go.length >= pdLeft().length) return;
+    const at = pd.cur;
     go.forEach((p) => { p.gone = true; p.tick = false; });
     pd.undo.push(() => { go.forEach((p) => { p.gone = false; }); pdThumbs(); pdShow(go[0].i); });
     pd.on = null;
     const left = pdLeft();
-    pdThumbs(); pdShow((left.find((p) => p.i >= pd.cur) || left[left.length - 1]).i);
-  };
+    pdThumbs(); pdShow((left.find((p) => p.i >= at) || left[left.length - 1]).i);
+  }
+  $("pdfThumbs").addEventListener("click", (e) => { const b = e.target.closest(".bin"); if (b) pdLeaveOut([pd.pages[+b.parentNode.dataset.i]]); });
+  $("pdfThumbs").addEventListener("click", (e) => { const b = e.target.closest(".view-page"); if (b) { pd.on = null; pdShow(+b.parentNode.dataset.i); } });
+  $("pdfThumbs").addEventListener("change", (e) => { pd.pages[+e.target.closest(".thumb").dataset.i].tick = e.target.checked; pdMark(); });
+  $("pdfDelete").onclick = () => pdLeaveOut(pdPicked());
   $("pdfUndo").onclick = () => { const back = pd.undo.pop(); if (back) back(); pdMark(); };
   $("pdfLevel").addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -1782,7 +1864,7 @@
   async function pdSave(what, pages, btn) {
     if (pd.busy || !pd.info || !pages.length) return;
     const name = btn.textContent;
-    pd.busy = true; $("pdfSteps").disabled = true; btn.textContent = "Saving…"; pdNote("");
+    pd.busy = true; $("pdfSteps").disabled = $("pdfTools").disabled = true; btn.textContent = "Saving…"; pdNote(""); pdMark();
     try {
       const r = await api.pdf_save({ what, pages: pages.map((p) => p.i), level: pd.level || null, items: await pdOut(), values: pd.values });
       if (r.error) pdNote(r.error, true);
@@ -1798,7 +1880,7 @@
       else if (what === "split") pdNote(`Saved ${plural(r.count, "PDF")} in ${r.name}.`, false, r.path);
       else pdNote(`Saved ${r.name} · ${what === "export" ? r.before_text + " → " : ""}${r.after_text}`, false, r.path);
     } catch (e) { pdNote("The PDF could not be saved. Your changes are still here, so you can try again.", true); }
-    finally { pd.busy = false; $("pdfSteps").disabled = false; btn.textContent = name; pdMark(); }
+    finally { pd.busy = false; $("pdfSteps").disabled = $("pdfTools").disabled = false; btn.textContent = name; pdMark(); }
   }
   $("pdfSave").onclick = () => pdSave("save", pdLeft(), $("pdfSave"));
   $("pdfExport").onclick = () => pdSave("export", pdLeft(), $("pdfExport"));

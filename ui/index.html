@@ -43,7 +43,9 @@
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="m9 11 6 6 5.500-6.500L15 5z"/><path d="m9 11-2.500 5 2 2L15 17M4 21h9"/></symbol>
   <symbol id="i-grab" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16M9.500 6.500 12 4l2.500 2.500m-5 11L12 20l2.500-2.500m-8-8L4 12l2.500 2.500m11-5L20 12l-2.500 2.500"/></symbol>
   <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.500"/><circle cx="8.500" cy="11" r="1.800"/><path d="M5.800 16c.6-1.600 4.800-1.600 5.400 0M14.500 10h3.500M14.500 14h3.500"/></symbol>
-  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20c2.5-6 5-9.5 6.500-8.500S8 17 10 17s3-3.500 4.500-3.500S15 17 20 16.500"/><path d="m13 8 5-5 2.500 2.500-5 5"/></symbol>
+  <symbol id="i-draw" viewBox="0 0 24 24"><path d="M3.500 16.500C6 8 9.500 4.500 11 6s-4.500 10-1.500 10S13.500 10 15.500 11s-1.500 6 1 6 3-1.500 4-2.500"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20c2.5-6 5-9.5 6.500-8.500S8 17 10 17s3-3.500 4.500-3.500S15 17 20 16.500"/><path d="m13 8 5-5 2.500 2.500-5 5"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 11.500A2 2 0 0 0 9.300 20.500h5.400a2 2 0 0 0 2-2L17.500 7M10 11v5.500M14 11v5.500"/></symbol>
 </svg>
 
@@ -408,18 +410,12 @@
       <h1 id="pdfTitle" class="sr-only">Folio</h1>
       <div class="img-open"><button class="primary" id="pdfOpen"><svg><use href="#i-pdf"/></svg>Open</button><button class="btn" id="pdfUndo" title="Take back the last thing you added or deleted" disabled>Undo</button></div>
       <fieldset class="img-steps" id="pdfSteps" disabled>
-       <div class="card img-step">
-        <div class="step-head"><h2>Tools</h2></div>
-        <div class="pdf-row three" id="pdfTools">
-         <button class="btn" data-mode="text" aria-pressed="false" title="Click on the page and type"><svg><use href="#i-text"/></svg>Text</button>
-         <button class="btn" data-mode="edit" aria-pressed="false" title="Click a line of text to change it"><svg><use href="#i-edit"/></svg>Edit</button>
-         <button class="btn" data-mode="mark" aria-pressed="false" title="Highlight: click a line, or drag over the page"><svg><use href="#i-mark"/></svg>Mark</button>
-         <button class="btn" id="pdfSign" title="Draw your signature"><svg><use href="#i-pen"/></svg>Sign</button>
-         <button class="btn" id="pdfLogo" title="Add a logo, or a picture of your signature"><svg><use href="#i-image"/></svg>Logo</button>
-        </div>
+       <div class="card img-step pdf-now">
+        <div class="step-head"><h2 id="pdfToolName">Move</h2></div>
+        <p class="pdf-hint" id="pdfHint"></p>
         <div class="pdf-opts" id="pdfOpts" hidden>
          <span id="pdfColors" class="pdf-colors" role="group" aria-label="Color"></span>
-         <span id="pdfSizes" class="pdf-sizes"><button class="btn" data-step="-1" aria-label="Smaller letters">−</button><output id="pdfSize"></output><button class="btn" data-step="1" aria-label="Bigger letters">+</button></span>
+         <span id="pdfSizes" class="pdf-sizes"><button class="btn" data-step="-1" title="Smaller" aria-label="Smaller">−</button><output id="pdfSize"></output><button class="btn" data-step="1" title="Bigger" aria-label="Bigger">+</button></span>
          <label class="b-check pdf-all" id="pdfAllRow" title="Put it on every page, at the same place"><input type="checkbox" id="pdfAll"><span>Everywhere</span></label>
         </div>
        </div>
@@ -427,14 +423,6 @@
         <div class="step-head"><h2>Stash</h2></div>
         <div class="pdf-who"><select id="pdfWho" aria-label="Profile" title="Choose whose details to use. On a form, the matching boxes are filled in at once."></select><button class="btn" id="pdfFill" title="Put this profile in the matching empty boxes of the form" hidden>Fill</button></div>
         <div class="pills pdf-stash" id="pdfStash" role="group" aria-label="Put a saved detail in the PDF"></div>
-       </div>
-       <div class="card img-step">
-        <div class="step-head"><h2>Pages</h2><span class="step-hint" id="pdfCount"></span></div>
-        <div class="pdf-row three">
-         <button class="btn" id="pdfDelete" title="Leave the ticked pages out (or the page you see)">Delete</button>
-         <button class="btn" id="pdfExtract" title="Save only the ticked pages (or the page you see) as a new PDF">Extract</button>
-         <button class="btn" id="pdfSplit" title="Save every page as its own PDF, in a new folder">Split</button>
-        </div>
        </div>
        <div class="card img-step">
         <div class="step-head"><h2>Compress</h2></div>
@@ -446,14 +434,43 @@
        </div>
       </fieldset>
      </div>
-     <div class="img-right card">
+     <div class="img-right card pdf-right">
       <p class="cap-note img-toast" id="pdfNote" role="status" hidden></p>
+      <fieldset class="pdf-rail" id="pdfTools" aria-label="Tools" disabled>
+       <button data-mode="" aria-pressed="false" title="Move things, or the page when it is zoomed in"><svg><use href="#i-grab"/></svg>Move</button>
+       <button data-mode="zoom" aria-pressed="false" title="Click to zoom in, Shift-click to zoom out"><svg><use href="#i-zoom"/></svg>Zoom</button>
+       <hr>
+       <button data-mode="text" aria-pressed="false" title="Click on the page and type"><svg><use href="#i-text"/></svg>Text</button>
+       <button data-mode="edit" aria-pressed="false" title="Click a line of text to change it"><svg><use href="#i-edit"/></svg>Edit</button>
+       <button data-mode="mark" aria-pressed="false" title="Highlight: click a line, or drag over the page"><svg><use href="#i-mark"/></svg>Mark</button>
+       <button data-mode="pen" aria-pressed="false" title="Draw on the page"><svg><use href="#i-draw"/></svg>Pen</button>
+       <hr>
+       <button id="pdfSign" title="Draw your signature"><svg><use href="#i-pen"/></svg>Sign</button>
+       <button id="pdfLogo" title="Add a logo, or a picture of your signature"><svg><use href="#i-image"/></svg>Logo</button>
+      </fieldset>
       <div class="img-stage" id="pdfStage">
        <div class="img-empty" id="pdfDrop"><svg><use href="#i-pdf"/></svg><strong>Drop</strong><button class="btn" id="pdfSample" title="Open a practice form to try the tools and your profiles">Sample</button></div>
        <div class="pdf-page" id="pdfPage" hidden><img id="pdfPrev" alt="" draggable="false"><div id="pdfFields"></div><div id="pdfStamps"></div></div>
       </div>
-      <div class="pdf-thumbs" id="pdfThumbs" role="group" aria-label="Pages" hidden></div>
-      <div class="pdf-foot"><div class="img-info" id="pdfInfo"></div><button class="btn" id="pdfZoom" aria-pressed="false" title="Bigger page, easier to type on" hidden><svg><use href="#i-zoom"/></svg>Zoom</button></div>
+      <aside class="pdf-pages" id="pdfPages" aria-label="Pages" hidden>
+       <div class="step-head"><h2>Pages</h2><span class="step-hint" id="pdfCount"></span></div>
+       <div class="pdf-thumbs" id="pdfThumbs"></div>
+       <div class="pdf-acts">
+        <button class="btn" id="pdfDelete" title="Leave the ticked pages out (or the page you see)">Delete</button>
+        <button class="btn" id="pdfExtract" title="Save only the ticked pages (or the page you see) as a new PDF">Extract</button>
+        <button class="btn" id="pdfSplit" title="Save every page as its own PDF, in a new folder">Split</button>
+       </div>
+      </aside>
+      <div class="pdf-foot" id="pdfFoot" hidden>
+       <div class="img-info" id="pdfInfo"></div>
+       <div class="pdf-zoom" role="group" aria-label="Zoom">
+        <button class="icon-btn" id="pdfZoomOut" title="Zoom out" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+        <input type="range" id="pdfZoomBar" min="0" max="100" step="1" aria-label="Zoom">
+        <button class="icon-btn" id="pdfZoomIn" title="Zoom in" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+        <output id="pdfZoomText"></output>
+        <button class="btn" id="pdfZoomFit" aria-pressed="true" title="Show the whole page">Fit</button>
+       </div>
+      </div>
      </div>
      <dialog class="pdf-pad" id="pdfPad" aria-labelledby="padTitle">
       <h2 id="padTitle">Signature</h2>
