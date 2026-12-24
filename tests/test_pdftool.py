@@ -269,6 +269,33 @@ class FormTest(Base):
         self.assertEqual(PdfReader(io.BytesIO(out)).get_fields()["full_name"].get("/V"), "Ana")
 
 
+class PenTest(Base):
+    def test_a_drawing_lands_where_it_was_drawn_on_turned_pages_too(self):
+        pen = {"kind": "pen", "page": 0, "x": .2, "y": .3, "w": .5, "h": .2, "color": "#c81e1e", "size": 6}
+        for turn in (0, 90, 180, 270):
+            path = make(os.path.join(self.dir, "p%d.pdf" % turn))
+            writer = pdftool.PdfWriter(clone_from=path)
+            writer.pages[0].rotate(turn)
+            writer.write(path)
+            pdf = pdftool.Pdf(path)
+            self.addCleanup(pdf.close)
+            out = look(pdf.build(items=[dict(pen, pts=[[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1]])]))
+            w, h = out.size
+            for x, y, inked in ((.3, .3, True), (.7, .45, True), (.45, .4, False)):
+                r, g, _ = out.getpixel((int(x * w), int(y * h)))
+                self.assertEqual(r > 150 and g < 90, inked, (turn, x, y))
+
+    def test_a_dot_is_drawn_and_nonsense_is_refused(self):
+        pdf = pdftool.Pdf(make(os.path.join(self.dir, "d.pdf")))
+        self.addCleanup(pdf.close)
+        dot = {"kind": "pen", "page": 0, "x": .5, "y": .5, "w": .001, "h": .001, "color": "#000000", "size": 12, "pts": [[0, 0]]}
+        out = look(pdf.build(items=[dot]))
+        self.assertLess(max(out.getpixel((out.width // 2, out.height // 2))), 90)
+        for bad in ({"pts": []}, {"color": "red"}):
+            with self.assertRaises(ValueError):
+                pdf.build(items=[dict(dot, **bad)])
+
+
 class LeftToTheReaderTest(Base):
     def test_values_that_the_reader_draws_stay_visible(self):
         """Some forms hold a value without its picture and ask the reader to draw it."""

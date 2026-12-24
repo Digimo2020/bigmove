@@ -221,7 +221,8 @@ window.addEventListener("load", () => {
       if (q.get("tick")) q.get("tick").split(",").forEach((n) => document.querySelector(`.thumb[data-i="${n}"] input`).click());
       if (q.get("fill")) { $("pdfFill").click(); await wait(300); }
       const at = (x, y, type, el) => { const b = $("pdfPage").getBoundingClientRect(); el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: b.left + x * b.width, clientY: b.top + y * b.height })); };
-      if (q.get("zoom")) { $("pdfZoom").click(); await wait(200); }
+      if (q.get("zoom")) { for (let n = 0; n < +q.get("zoom"); n++) $("pdfZoomIn").click(); await wait(200); }
+      if (q.get("pen")) { document.querySelector('[data-mode="pen"]').click(); at(.62, .3, "pointerdown", $("pdfPrev")); for (let n = 0; n <= 40; n++) at(.62 + .13 * (1 - Math.cos(n / 6)), .3 - .06 * Math.sin(n / 6), "pointermove", window); at(.62, .3, "pointerup", window); await wait(100); }
       if (q.get("mark")) { document.querySelector('[data-mode="mark"]').click(); at(.1, .512, "pointerdown", $("pdfPrev")); at(.72, .532, "pointermove", window); at(.72, .532, "pointerup", window); await wait(200); }
       if (q.get("edit")) { document.querySelector('[data-mode="edit"]').click(); at(.2, .119, "pointerdown", $("pdfPrev")); await wait(500); }
       if (q.get("text")) { document.querySelector('[data-mode="text"]').click(); at(.1, .62, "pointerdown", $("pdfPrev")); await wait(200); document.execCommand("insertText", false, q.get("text")); await wait(100); }
