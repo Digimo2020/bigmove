@@ -40,26 +40,45 @@ Since version 1.1.5 the window is small and compact, like a utility. The sizing 
 - **Percentage and progress bar** with the amount sent so far.
 - **Four numbers:** amount sent, files done, speed, time left.
 - **Speed graph** over time, with the peak.
-- **Now sending:** the current file and its own progress bar.
+- **Current:** the current file and its own progress bar.
 - **Destination drive bar** filling up as data arrives.
-- **Queue (version 1.1.1):** while something is copying or moving, press **Add another to the queue**, pick the next file or folder and press **Add to queue**. The jobs run one at a time, and each starts by itself when the one before has finished. Waiting jobs can be removed, a stopped or failed job does not stop the rest, and the last screen lists every job. Copy and Move can be mixed.
+- **Queue (version 1.1.1):** while something is copying or moving, press **Add**, pick the next file or folder and press **Queue**. The jobs run one at a time, and each starts by itself when the one before has finished. Waiting jobs can be removed, a stopped or failed job does not stop the rest, and the last screen lists every job. Copy and Move can be mixed.
 - **Activity panel:** every file as it arrives, skipped or failed. It is closed at first; open it with the button at the top left, and drag it wider if you need.
 - **Light and dark** theme, or follow the system. It also fits a narrow window:
 
 <img src="docs/phone.png" alt="Digimo Toolbox in a narrow window" width="280">
 
-## More tools (version 1.1.0)
+## The apps
 
-Digimo Toolbox is now a small toolbox with tabs along the top. The **apps button** (nine dots) lists every tool.
+Each tool has its own tab. Since version 1.1.6 they have short names. The **apps button** (nine dots) lists them all, and so does the menu of the Digimo icon.
 
-- **Screen capture.** Full screen or a box you drag. The picture is saved to a folder (default: `Pictures\Digimo Toolbox Captures`) and copied to the clipboard, and the newest pictures show in a gallery next to the controls. On Windows you can also add notes after you select an area: dots, lines, arrows, boxes, circles and text call-outs, in five colors. The original pixels are never changed.
-- **Tray icon (Windows).** Closing the window hides the app to the tray instead of quitting, and it can start with Windows. Double-click the tray icon for a full-screen capture; right-click for select area, color picker, the capture folder and Quit.
-- **Menu bar icon (Mac, version 1.1.4).** The Digimo logo sits at the top of the screen, next to the clock. Click it for full screen, select area, pick a color, the last picture, the capture folder and Quit. The red button hides the window and the app keeps running; click the Dock icon or **Open Digimo Toolbox** to bring it back. **Start with your Mac** is a switch in the Screen capture tab, off by default. Pictures need permission once: **System Settings → Privacy & Security → Screen Recording**.
-- **Color picker.** Pick any color on screen with a magnifier. Shows HEX, RGB, HSL and more, the closest color name, matching colors, a contrast check, and saved and recent colors.
-- **Image tool.** Open, drop or paste a picture, crop it (free or fixed shape), make it smaller by percent or pixels, and save it as PNG, JPG or WebP. Saving always makes a **new** file next to the original (`name-edited.jpg`); the original is never changed.
-- **Whole folder (version 1.1.2).** In the Image tool, switch to **Whole folder**, pick a folder (or drop one), and every picture inside it, including sub-folders and mixed types (PNG, JPG, WebP, BMP, GIF, TIFF), is converted to PNG, JPG or WebP. Choose **Original size**, or **Same size**: type a width and a height and each picture is fitted inside that box, always keeping its shape (nothing is stretched, cropped or padded, and small pictures can stay small). The results go into a new folder next to yours, `<name>-converted`; the originals are never changed and nothing is overwritten. A picture that cannot be read is listed and the rest carry on. You can stop at any time.
+| App | What it does |
+|---|---|
+| **Shift** | Copy or move big files and folders |
+| **Snap** | Take a picture of the screen |
+| **Hue** | Pick a color on the screen |
+| **Morph** | Crop, resize or convert pictures |
+| **Folio** | Make a PDF smaller, remove or separate pages, add a signature or logo |
 
-Notes on a capture work on Windows only. On a Mac, select area and the color picker use the system's own tools. The Image tool works on both.
+- **Snap.** **Screen** takes everything, **Area** takes a box you drag. The picture is saved to a folder (default: `Pictures\Digimo Toolbox Captures`) and copied to the clipboard, and the newest pictures show in a gallery next to the controls. On Windows you can also add notes after you select an area: dots, lines, arrows, boxes, circles and text call-outs, in five colors. The **Move** button (first in the toolbar, version 1.1.6) lets you drag a note to another place. The original pixels are never changed.
+- **Hue.** Pick any color on screen with a magnifier. Shows HEX, RGB, HSL and more, the closest color name, matching colors, a contrast check, and saved and recent colors.
+- **Morph, Picture.** Open, drop or paste a picture, crop it (free or fixed shape), make it smaller by percent or pixels, and save it as PNG, JPG or WebP. Saving always makes a **new** file next to the original (`name-edited.jpg`); the original is never changed.
+- **Morph, Folder.** Pick a folder (or drop one), and every picture inside it, including subfolders and mixed types (PNG, JPG, WebP, BMP, GIF, TIFF), is converted to PNG, JPG or WebP. Choose **Original** size, or **Fit**: type a width and a height and each picture is fitted inside that box, always keeping its shape (nothing is stretched, cropped or padded, and small pictures can stay small). The results go into a new folder next to yours, `<name>-converted`; the originals are never changed and nothing is overwritten. A picture that cannot be read is listed and the rest carry on. You can stop at any time.
+- **Folio (version 1.1.6).** Open or drop a PDF.
+  - **Pages:** tick pages, then **Delete** them or **Extract** them into a new PDF. **Split** saves every page as its own PDF in a new folder. Without a tick, the page you see is used. **Undo** brings deleted pages back.
+  - **Stamp:** **Sign** opens a pad to draw your signature, **Logo** adds a picture. Drag it, or resize it at the corner. **Everywhere** puts it on every page.
+  - **Compress:** Off, Light, Medium or Strong. It makes the pictures inside smaller, so a PDF with only text hardly shrinks.
+  - **Save** always makes a new file (`name-edited.pdf`); the original is never changed.
+  - Limits: PDFs with a password or editing protection are refused. The signature is a drawing, not a certified digital signature, and a PDF that already has a certified one loses it in the new copy.
+
+![Folio with a PDF open](docs/folio.png)
+
+**The Digimo icon** sits in the tray on Windows and in the menu bar on a Mac. Its menu has **Full screen**, **Select area**, **Pick color**, **Capture folder**, all the apps, **Digimo Toolbox** and **Quit**; on a Mac also **Last picture**. Closing the window hides it and the app keeps running.
+
+- **Windows:** double-click the icon for a full-screen picture. The app can start with Windows.
+- **Mac:** **Startup** is a switch in Snap, off by default. Pictures need permission once: **System Settings → Privacy & Security → Screen Recording**.
+
+Notes on a capture work on Windows only. On a Mac, Area and Hue use the system's own tools. The other apps work on both.
 
 ## Your files stay safe
 
@@ -133,6 +152,8 @@ An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does 
 |---|---|
 | `engine.py` | All copying and moving. Plain Python, no window code. |
 | `bigmove.py` | Opens the window ([pywebview](https://pywebview.flowrl.com/)) and connects it to the engine. |
+| `pdftool.py` | Folio: draws pages with [pdfium](https://github.com/pypdfium2-team/pypdfium2), writes new files with [pypdf](https://github.com/py-pdf/pypdf). |
+| `tools.py` | The names and icons of the apps, for the tray and menu bar. |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | The window: layout, look and animation. |
 | `ui/demo.js` | A fake transfer for previewing the design in a browser (`ui/index.html?demo`). The app never uses it; the screenshots above were taken with it. |
 | `tests/` | The engine tests: `python -m unittest discover tests` |

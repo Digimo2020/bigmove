@@ -36,6 +36,9 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20c2.5-6 5-9.5 6.500-8.500S8 17 10 17s3-3.500 4.500-3.500S15 17 20 16.500"/><path d="m13 8 5-5 2.500 2.500-5 5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 11.500A2 2 0 0 0 9.300 20.500h5.400a2 2 0 0 0 2-2L17.500 7M10 11v5.500M14 11v5.500"/></symbol>
 </svg>
 
 <div class="app" id="app">
@@ -46,7 +49,7 @@
       <button class="icon-btn" id="panelClose" aria-label="Close activity panel"><svg><use href="#i-x"/></svg></button>
     </div>
     <div class="panel-stats" id="panelStats"></div>
-    <ol class="log" id="log"><li class="empty">Files will appear here as they arrive.</li></ol>
+    <ol class="log" id="log"><li class="empty">Empty</li></ol>
     <div class="panel-foot">
       <div class="brand"><img class="brand-logo logo-light" src="logo.svg" alt="Digimo Toolbox"><img class="brand-logo logo-dark" src="logo-dark.svg" alt="" aria-hidden="true"><span class="ver" id="ver"></span></div>
     </div>
@@ -72,7 +75,7 @@
         <span class="rs-go" id="runStripGo">Show progress</span>
       </button>
       <div class="queue-box" id="queueBox" hidden></div>
-      <h1 id="setupTitle" class="sr-only">Copy or move big files</h1>
+      <h1 id="setupTitle" class="sr-only">Shift</h1>
 
       <div class="route">
         <article class="end empty" id="fromCard">
@@ -80,7 +83,7 @@
           <div class="end-body">
             <svg class="end-ico"><use href="#i-folder"/></svg>
             <div class="end-text">
-              <strong class="end-name">Drop a file or folder here</strong>
+              <strong class="end-name">Drop</strong>
               <span class="end-path"></span>
             </div>
           </div>
@@ -96,19 +99,19 @@
           <div class="end-body">
             <svg class="end-ico"><use href="#i-drive"/></svg>
             <div class="end-text">
-              <strong class="end-name">Choose where it goes</strong>
+              <strong class="end-name">Drop</strong>
               <span class="end-path"></span>
             </div>
           </div>
           <div class="cap" hidden><div class="cap-bar"><span class="cap-used"></span><span class="cap-add"></span></div><span class="cap-text"></span></div>
           <div class="end-actions">
-            <button class="btn" id="pickDst"><svg><use href="#i-folder"/></svg>Choose folder</button>
+            <button class="btn" id="pickDst"><svg><use href="#i-folder"/></svg>Folder</button>
           </div>
         </article>
 
         <div class="mode" id="modeSet" role="radiogroup" aria-label="Action">
           <span class="end-label" aria-hidden="true">Action</span>
-          <span class="mode-hint"><span class="hint-copy">The original stays where it is.</span><span class="hint-move">The original is removed only after everything has arrived safely.</span></span>
+          <span class="mode-hint"><span class="hint-copy">The original stays.</span><span class="hint-move">The original is removed after it arrives safely.</span></span>
           <div class="seg">
             <label><input type="radio" name="mode" value="copy" checked>Copy</label>
             <label><input type="radio" name="mode" value="move">Move</label>
@@ -119,15 +122,15 @@
       <p class="drop-note" id="dropNote" role="status" hidden></p>
 
       <fieldset class="choice" id="clashSet" hidden>
-        <legend>Something with the same name is already there</legend>
-        <label class="opt"><input type="radio" name="clash" value="keep" checked><span class="opt-text"><strong>Keep both</strong><small>The new one gets a number, like “Photos (2)”.</small></span></label>
+        <legend>Duplicate</legend>
+        <label class="opt"><input type="radio" name="clash" value="keep" checked><span class="opt-text"><strong>Both</strong><small>The new one gets a number, like “Photos (2)”.</small></span></label>
         <label class="opt"><input type="radio" name="clash" value="replace"><span class="opt-text"><strong>Replace</strong><small>Files with the same name are overwritten.</small></span></label>
         <label class="opt"><input type="radio" name="clash" value="skip"><span class="opt-text"><strong>Skip</strong><small>Only files that aren’t there yet are sent.</small></span></label>
       </fieldset>
 
       <div class="foot">
         <div class="summary" id="summary" aria-live="polite"></div>
-        <button class="primary" id="startBtn" disabled>Start copying</button>
+        <button class="primary" id="startBtn" disabled>Start</button>
       </div>
     </section>
 
@@ -153,23 +156,23 @@
 
       <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gauge">
         <span class="pct"><b id="pct">0</b><i>%</i></span>
-        <span class="gauge-sub" id="gaugeSub">Getting ready</span>
+        <span class="gauge-sub" id="gaugeSub">Preparing</span>
       </div>
 
       <div class="tiles">
         <div class="tile"><span class="tile-label">Sent</span><b class="tile-value" id="tSent">0 B</b><span class="tile-sub" id="tSentSub">of 0 B</span></div>
         <div class="tile"><span class="tile-label">Files</span><b class="tile-value" id="tFiles">0</b><span class="tile-sub" id="tFilesSub">of 0</span></div>
-        <div class="tile"><span class="tile-label">Speed</span><b class="tile-value" id="tSpeed">–</b><span class="tile-sub" id="tSpeedSub">per second</span></div>
-        <div class="tile"><span class="tile-label">Time left</span><b class="tile-value" id="tLeft">–</b><span class="tile-sub" id="tLeftSub">0 s so far</span></div>
+        <div class="tile"><span class="tile-label">Speed</span><b class="tile-value" id="tSpeed">–</b><span class="tile-sub" id="tSpeedSub">&nbsp;</span></div>
+        <div class="tile"><span class="tile-label">Left</span><b class="tile-value" id="tLeft">–</b><span class="tile-sub" id="tLeftSub">0 s elapsed</span></div>
       </div>
 
       <div class="card chart-card">
-        <div class="card-head"><span>Speed over time</span><span class="muted" id="chartPeak">peak –</span></div>
+        <div class="card-head"><span>Speed</span><span class="muted" id="chartPeak">peak –</span></div>
         <canvas id="chart" height="72"></canvas>
       </div>
 
       <div class="card current">
-        <div class="card-head"><span>Now sending</span><span class="muted" id="curSize"></span></div>
+        <div class="card-head"><span>Current</span><span class="muted" id="curSize"></span></div>
         <div class="cur-name" id="curName">–</div>
         <div class="bar"><span id="curBar"></span></div>
       </div>
@@ -177,7 +180,7 @@
       <div class="queue-box" id="runQueue" hidden></div>
       <div class="foot">
         <button class="btn danger" id="cancelBtn">Cancel</button>
-        <button class="btn" id="addMoreBtn">Add another to the queue</button>
+        <button class="btn" id="addMoreBtn" title="Add another file or folder to the queue">Add</button>
       </div>
     </section>
 
@@ -185,35 +188,34 @@
     <section class="view view-done" aria-labelledby="doneTitle">
       <div class="done-head">
       <div class="badge" id="badge"><svg viewBox="0 0 24 24"><use href="#i-check" id="badgeUse"/></svg></div>
-      <h1 id="doneTitle">All done</h1>
+      <h1 id="doneTitle">Done</h1>
       <p class="lead" id="doneText"></p>
       </div>
       <div class="tiles">
         <div class="tile"><span class="tile-label">Sent</span><b class="tile-value" id="dSent">–</b></div>
         <div class="tile"><span class="tile-label">Files</span><b class="tile-value" id="dFiles">–</b></div>
-        <div class="tile"><span class="tile-label">Average speed</span><b class="tile-value" id="dSpeed">–</b></div>
-        <div class="tile"><span class="tile-label">Took</span><b class="tile-value" id="dTime">–</b></div>
+        <div class="tile"><span class="tile-label">Average</span><b class="tile-value" id="dSpeed">–</b></div>
+        <div class="tile"><span class="tile-label">Time</span><b class="tile-value" id="dTime">–</b></div>
       </div>
       <div class="queue-box" id="doneList" hidden></div>
       <div class="foot">
-        <button class="btn" id="againBtn">New transfer</button>
-        <button class="primary" id="revealBtn">Show in folder</button>
+        <button class="btn" id="againBtn" title="New transfer">New</button>
+        <button class="primary" id="revealBtn" title="Show in folder">Show</button>
       </div>
     </section>
     <!-- Screen capture tool -->
     <section class="view view-capture" aria-labelledby="capTitle">
      <div class="cap-tools">
-      <h1 id="capTitle" class="sr-only">Screen capture</h1>
-      <p class="lead">The window hides while the picture is taken.</p>
+      <h1 id="capTitle" class="sr-only">Snap</h1>
 
       <div class="shots">
-        <button class="shot" id="shotFull" title="Everything on all your screens">
+        <button class="shot" id="shotFull" title="Everything on all your screens. The window hides while the picture is taken.">
           <svg class="shot-ico"><use href="#i-monitor"/></svg>
-          Full screen
+          Screen
         </button>
         <button class="shot" id="shotArea" title="Drag a box over the part you want. Esc cancels.">
           <svg class="shot-ico"><use href="#i-area"/></svg>
-          Select area
+          Area
         </button>
       </div>
 
@@ -221,22 +223,22 @@
 
       <div class="card settings">
         <div class="set-row folder-row">
-          <div class="set-text"><strong>Save pictures in</strong><span class="set-path" id="capFolder">–</span></div>
+          <div class="set-text"><strong>Folder</strong><span class="set-path" id="capFolder">–</span></div>
           <div class="set-actions">
             <button class="btn small" id="capOpen"><svg><use href="#i-open"/></svg>Open</button>
             <button class="btn small" id="capChange"><svg><use href="#i-folder"/></svg>Change</button>
           </div>
         </div>
         <label class="set-row switch-row">
-          <span class="set-text"><strong>Copy to clipboard</strong><span>Ready to paste.</span></span>
+          <span class="set-text"><strong>Clipboard</strong></span>
           <input type="checkbox" class="switch" id="capClip" checked>
         </label>
-        <label class="set-row switch-row" id="notesRow">
-          <span class="set-text"><strong>Add notes after selecting</strong><span>Dot, line, arrow, box, circle, text. Enter saves.</span></span>
+        <label class="set-row switch-row" id="notesRow" title="Add notes after you select an area: dot, line, arrow, box, circle, text. Enter saves.">
+          <span class="set-text"><strong>Notes</strong></span>
           <input type="checkbox" class="switch" id="capNotes" checked>
         </label>
-        <label class="set-row switch-row" id="startupRow" hidden>
-          <span class="set-text"><strong id="startupName">Start with Windows</strong><span id="startupNote">Waits quietly in the tray, next to the clock.</span></span>
+        <label class="set-row switch-row" id="startupRow" title="Start with Windows. Waits quietly in the tray, next to the clock." hidden>
+          <span class="set-text"><strong>Startup</strong></span>
           <input type="checkbox" class="switch" id="startupSw">
         </label>
       </div>
@@ -244,60 +246,58 @@
      </div>
      <div class="cap-split" id="capSplit" role="separator" aria-orientation="vertical" aria-label="Drag to make the tools or the gallery wider" tabindex="0"></div>
      <div class="cap-gallery card">
-      <div class="recent-head"><h2>Recent pictures</h2><span class="muted" id="recentCount"></span></div>
-      <div class="recent" id="recent"><p class="empty">Your pictures will show here.</p></div>
+      <div class="recent-head"><h2>Recent</h2><span class="muted" id="recentCount"></span></div>
+      <div class="recent" id="recent"><p class="empty">Empty</p></div>
      </div>
     </section>
     <!-- Color picker tool -->
     <section class="view view-color" aria-labelledby="colTitle">
      <div class="col-left">
-      <h1 id="colTitle" class="sr-only">Color picker</h1>
+      <h1 id="colTitle" class="sr-only">Hue</h1>
       <p class="cap-note" id="colNote" role="status" hidden></p>
-      <p class="lead" id="colLead">Click a pixel anywhere on your screen, or type a color.</p>
 
-      <button class="primary pick-btn" id="colPick"><svg><use href="#i-pipette"/></svg>Pick from screen</button>
+      <button class="primary pick-btn" id="colPick" title="Click a pixel anywhere on your screen"><svg><use href="#i-pipette"/></svg>Pick</button>
       <div class="swatch-card card" id="swatchCard">
-        <div class="swatch" id="swatch" aria-hidden="true"><span class="swatch-name" id="swatchName">No color yet</span><span class="swatch-hex" id="swatchHex">&nbsp;</span></div>
+        <div class="swatch" id="swatch" aria-hidden="true"><span class="swatch-name" id="swatchName">Empty</span><span class="swatch-hex" id="swatchHex">&nbsp;</span></div>
         <div class="col-input">
-          <input class="text-in" id="colType" type="text" spellcheck="false" autocomplete="off" placeholder="#HEX, rgb or name" aria-label="Type a color">
+          <input class="text-in" id="colType" type="text" spellcheck="false" autocomplete="off" placeholder="Type" title="#HEX, rgb(…) or a color name" aria-label="Type a color">
           <button class="btn small" id="colSave" disabled><svg><use href="#i-star"/></svg><span id="colSaveText">Save</span></button>
         </div>
         <ul class="formats" id="formats"></ul>
         <div class="contrast" id="contrast"></div>
       </div>
-      <label class="set-row switch-row card-line">
-        <span class="set-text"><strong>Copy HEX after a pick</strong><span>Ready to paste.</span></span>
+      <label class="set-row switch-row card-line" title="Copy the HEX code after every pick, ready to paste">
+        <span class="set-text"><strong>Autocopy</strong></span>
         <input type="checkbox" class="switch" id="colCopy" checked>
       </label>
      </div>
      <div class="col-right">
       <div class="card col-block" id="matchBlock">
-       <div class="recent-head"><h2>Colors that go with it</h2><span class="muted">click to use</span></div>
-       <div id="matches" class="matches"><p class="empty">Pick a color to see matching colors.</p></div>
+       <div class="recent-head"><h2>Matches</h2></div>
+       <div id="matches" class="matches"><p class="empty">Empty</p></div>
       </div>
       <div class="card col-block col-saved">
-       <div class="recent-head"><h2>Saved colors</h2><span class="muted" id="savedCount"></span></div>
-       <div class="chips" id="savedChips"><p class="empty">Press Save to keep a color here.</p></div>
+       <div class="recent-head"><h2>Saved</h2><span class="muted" id="savedCount"></span></div>
+       <div class="chips" id="savedChips"><p class="empty">Empty</p></div>
       </div>
       <div class="card col-block">
-       <div class="recent-head"><h2>Recent picks</h2><button class="link-btn" id="recentClear" hidden>Clear</button></div>
-       <div class="chips" id="recentChips"><p class="empty">Your last picks will show here.</p></div>
+       <div class="recent-head"><h2>Recent</h2><button class="link-btn" id="recentClear" hidden>Clear</button></div>
+       <div class="chips" id="recentChips"><p class="empty">Empty</p></div>
       </div>
      </div>
     </section>
     <!-- Image tool -->
     <section class="view view-image" aria-labelledby="imgTitle">
      <div class="img-left">
-      <h1 id="imgTitle" class="sr-only">Image tool</h1>
-      <p class="lead" id="imgLead">Open a picture, then crop it, make it smaller or change its type.</p>
-      <div class="seg img-mode" id="imgMode" role="group" aria-label="What to convert"><button class="on" data-mode="one">One picture</button><button data-mode="folder">Whole folder</button></div>
+      <h1 id="imgTitle" class="sr-only">Morph</h1>
+      <div class="seg img-mode" id="imgMode" role="group" aria-label="What to convert"><button class="on" data-mode="one">Picture</button><button data-mode="folder">Folder</button></div>
       <div class="img-open one-only">
-       <button class="primary" id="imgOpen"><svg><use href="#i-image"/></svg>Open picture</button>
+       <button class="primary" id="imgOpen"><svg><use href="#i-image"/></svg>Open</button>
        <button class="btn" id="imgPaste" title="Use the picture that is on the clipboard"><svg><use href="#i-paste"/></svg>Paste</button>
       </div>
       <fieldset class="img-steps one-only" id="imgSteps" disabled>
        <div class="card img-step">
-        <div class="step-head"><span class="step-no">1</span><h2>Crop</h2><span class="step-hint" id="cropHint">Drag on the picture</span><button class="link-btn" id="cropReset" hidden>Reset</button></div>
+        <div class="step-head"><span class="step-no">1</span><h2>Crop</h2><span class="step-hint" id="cropHint">Drag</span><button class="link-btn" id="cropReset" hidden>Reset</button></div>
         <div class="pills" id="ratios" role="group" aria-label="Crop shape">
          <button class="pill on" data-r="">Free</button><button class="pill" data-r="1">1:1</button><button class="pill" data-r="1.3333333">4:3</button><button class="pill" data-r="1.5">3:2</button><button class="pill" data-r="1.7777778">16:9</button><button class="pill" data-r="0.5625">9:16</button>
         </div>
@@ -317,42 +317,41 @@
         </div>
        </div>
        <div class="card img-step">
-        <div class="step-head"><span class="step-no">3</span><h2>Save as</h2></div>
+        <div class="step-head"><span class="step-no">3</span><h2>Format</h2></div>
         <div class="seg" id="fmtSeg" role="group" aria-label="Picture type"><button data-f="png">PNG</button><button data-f="jpg">JPG</button><button data-f="webp">WebP</button></div>
         <div class="q-row" id="qRow" hidden><label for="qIn">Quality</label><input type="range" id="qIn" min="40" max="100" value="90"><output id="qVal">90</output></div>
         <p class="step-hint" id="fmtHint"></p>
        </div>
        <p class="result-line" id="resultLine">&nbsp;</p>
        <div class="img-actions">
-        <button class="primary" id="imgSave">Save as new picture</button>
+        <button class="primary" id="imgSave" title="Saves a new picture. The original is not changed.">Save</button>
         <button class="btn" id="imgCopy" title="Copy the result, ready to paste"><svg><use href="#i-copy"/></svg>Copy</button>
        </div>
       </fieldset>
       <div class="batch-only" id="batchLeft">
-       <div class="img-open b-open"><button class="primary" id="batchPick"><svg><use href="#i-folder"/></svg>Choose folder</button></div>
+       <div class="img-open b-open"><button class="primary" id="batchPick"><svg><use href="#i-folder"/></svg>Open</button></div>
        <fieldset class="img-steps" id="batchSteps" disabled>
         <div class="card img-step">
          <div class="step-head"><span class="step-no">1</span><h2>Size</h2></div>
-         <div class="seg" id="bSizeMode" role="group" aria-label="Size"><button class="on" data-m="keep">Original size</button><button data-m="fit">Same size</button></div>
+         <div class="seg" id="bSizeMode" role="group" aria-label="Size"><button class="on" data-m="keep">Original</button><button data-m="fit">Fit</button></div>
          <div class="size-body" id="bFit" hidden>
           <label class="num"><input type="number" id="bW" min="1" max="16000" value="1920" inputmode="numeric" aria-label="Width in pixels"><span>wide</span></label>
           <span class="b-times" aria-hidden="true">×</span>
           <label class="num"><input type="number" id="bH" min="1" max="16000" value="1080" inputmode="numeric" aria-label="Height in pixels"><span>high</span></label>
           <div class="pills" id="bPills"><button class="pill" data-w="1920" data-h="1080">1920 × 1080</button><button class="pill" data-w="1280" data-h="720">1280 × 720</button><button class="pill" data-w="800" data-h="800">800 × 800</button></div>
-          <label class="b-check"><input type="checkbox" id="bNoEnlarge" checked><span>Do not make small pictures bigger</span></label>
+          <label class="b-check" title="Small pictures are not made bigger"><input type="checkbox" id="bNoEnlarge" checked><span>Shrink-only</span></label>
          </div>
-         <p class="step-hint" id="bSizeHint">Every picture keeps its own size.</p>
         </div>
         <div class="card img-step">
-         <div class="step-head"><span class="step-no">2</span><h2>Save as</h2></div>
+         <div class="step-head"><span class="step-no">2</span><h2>Format</h2></div>
          <div class="seg" id="bFmt" role="group" aria-label="Picture type"><button data-f="png">PNG</button><button data-f="jpg">JPG</button><button data-f="webp">WebP</button></div>
          <div class="q-row" id="bQRow" hidden><label for="bQ">Quality</label><input type="range" id="bQ" min="40" max="100" value="90"><output id="bQVal">90</output></div>
          <p class="step-hint" id="bFmtHint"></p>
         </div>
-        <label class="b-check b-sub"><input type="checkbox" id="bSub" checked><span>Include pictures in sub-folders</span></label>
+        <label class="b-check b-sub"><input type="checkbox" id="bSub" checked><span>Subfolders</span></label>
         <p class="result-line" id="bResult">&nbsp;</p>
         <div class="img-actions b-actions">
-         <button class="primary" id="batchGo">Convert all</button>
+         <button class="primary" id="batchGo">Convert</button>
         </div>
        </fieldset>
       </div>
@@ -360,7 +359,7 @@
      <div class="img-right card">
       <p class="cap-note img-toast" id="imgNote" role="status" hidden></p>
       <div class="img-stage one-only" id="imgStage">
-       <div class="img-empty" id="imgDrop"><svg><use href="#i-image"/></svg><strong>Drop a picture here</strong><span>or press Open picture, or Paste one you copied</span></div>
+       <div class="img-empty" id="imgDrop"><svg><use href="#i-image"/></svg><strong>Drop</strong></div>
        <div class="img-wrap" id="imgWrap" hidden>
         <img id="imgPrev" alt="Your picture" draggable="false">
         <div class="crop" id="crop" hidden>
@@ -371,7 +370,7 @@
       </div>
       <div class="img-info one-only" id="imgInfo"></div>
       <div class="img-stage batch-only" id="batchStage">
-       <div class="img-empty" id="bEmpty"><svg><use href="#i-folder"/></svg><strong>Drop a folder here</strong><span>or press Choose folder. Every picture inside is converted into a new folder. Your originals are not touched.</span></div>
+       <div class="img-empty" id="bEmpty"><svg><use href="#i-folder"/></svg><strong>Drop</strong></div>
        <div class="b-panel" id="bReady" hidden>
         <svg class="b-icon"><use href="#i-folder"/></svg>
         <h2 id="bName"></h2>
@@ -392,10 +391,57 @@
         <p class="b-big" id="bDoneLine"></p>
         <p class="b-small" id="bDoneSizes"></p>
         <ul class="b-problems" id="bProblems" hidden></ul>
-        <div class="b-done-actions"><button class="primary" id="bReveal">Show new folder</button><button class="btn" id="bAgain">Convert another folder</button></div>
+        <div class="b-done-actions"><button class="primary" id="bReveal" title="Show the new folder">Show</button><button class="btn" id="bAgain" title="Convert another folder">Again</button></div>
        </div>
       </div>
      </div>
+    </section>
+    <!-- PDF tool -->
+    <section class="view view-pdf" aria-labelledby="pdfTitle">
+     <div class="img-left">
+      <h1 id="pdfTitle" class="sr-only">Folio</h1>
+      <div class="img-open b-open"><button class="primary" id="pdfOpen"><svg><use href="#i-pdf"/></svg>Open</button></div>
+      <fieldset class="img-steps" id="pdfSteps" disabled>
+       <div class="card img-step">
+        <div class="step-head"><h2>Pages</h2><span class="step-hint" id="pdfCount"></span></div>
+        <div class="pdf-row">
+         <button class="btn" id="pdfDelete" title="Leave the ticked pages out (or the page you see)">Delete</button>
+         <button class="btn" id="pdfUndo" title="Bring the last deleted pages back" disabled>Undo</button>
+         <button class="btn" id="pdfExtract" title="Save only the ticked pages (or the page you see) as a new PDF">Extract</button>
+         <button class="btn" id="pdfSplit" title="Save every page as its own PDF, in a new folder">Split</button>
+        </div>
+       </div>
+       <div class="card img-step">
+        <div class="step-head"><h2>Stamp</h2></div>
+        <div class="pdf-row">
+         <button class="btn" id="pdfSign" title="Draw your signature"><svg><use href="#i-pen"/></svg>Sign</button>
+         <button class="btn" id="pdfLogo" title="Add a logo, or a picture of your signature"><svg><use href="#i-image"/></svg>Logo</button>
+        </div>
+        <label class="b-check pdf-all" id="pdfAllRow" title="Put it on every page, at the same place" hidden><input type="checkbox" id="pdfAll"><span>Everywhere</span></label>
+       </div>
+       <div class="card img-step">
+        <div class="step-head"><h2>Compress</h2></div>
+        <div class="seg" id="pdfLevel" role="group" aria-label="Compress"><button data-l="">Off</button><button data-l="light" title="Best pictures">Light</button><button class="on" data-l="medium" title="Good for e-mail">Medium</button><button data-l="strong" title="Smallest file, softer pictures">Strong</button></div>
+       </div>
+       <div class="img-actions b-actions">
+        <button class="primary" id="pdfSave" title="Saves a new PDF. The original is not changed.">Save</button>
+       </div>
+      </fieldset>
+     </div>
+     <div class="img-right card">
+      <p class="cap-note img-toast" id="pdfNote" role="status" hidden></p>
+      <div class="img-stage" id="pdfStage">
+       <div class="img-empty" id="pdfDrop"><svg><use href="#i-pdf"/></svg><strong>Drop</strong></div>
+       <div class="pdf-page" id="pdfPage" hidden><img id="pdfPrev" alt="" draggable="false"><div id="pdfStamps"></div></div>
+      </div>
+      <div class="pdf-thumbs" id="pdfThumbs" role="group" aria-label="Pages" hidden></div>
+      <div class="img-info" id="pdfInfo"></div>
+     </div>
+     <dialog class="pdf-pad" id="pdfPad" aria-labelledby="padTitle">
+      <h2 id="padTitle">Signature</h2>
+      <canvas id="padInk" width="960" height="360" aria-label="Draw your signature here with the mouse"></canvas>
+      <div class="pad-actions"><button class="btn" id="padClear">Clear</button><button class="btn" id="padCancel">Cancel</button><button class="primary" id="padDone" autofocus>Add</button></div>
+     </dialog>
     </section>
   </main>
 </div>

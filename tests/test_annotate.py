@@ -73,5 +73,28 @@ class AnnotateTest(unittest.TestCase):
         self.assertGreater(b, 60)
 
 
+class MoveNoteTest(unittest.TestCase):
+    BOX = (0, 0, 300, 200)
+
+    def test_each_kind_can_be_grabbed(self):
+        line = {"kind": "line", "p0": (10, 10), "p1": (110, 110)}
+        self.assertTrue(annotate.hit_shape(line, (60, 65)))
+        self.assertFalse(annotate.hit_shape(line, (100, 20)))
+        box = {"kind": "box", "p0": (110, 90), "p1": (50, 50)}
+        self.assertTrue(annotate.hit_shape(box, (80, 70)))
+        self.assertFalse(annotate.hit_shape(box, (150, 70)))
+        self.assertTrue(annotate.hit_shape({"kind": "dot", "p0": (30, 30)}, (36, 30)))
+        text = {"kind": "text", "p0": (100, 100)}
+        self.assertTrue(annotate.hit_shape(text, (120, 70), bubble=(82, 56, 80, 30)))
+        self.assertFalse(annotate.hit_shape(text, (250, 70), bubble=(82, 56, 80, 30)))
+
+    def test_a_moved_note_keeps_its_shape_and_stays_in_the_picture(self):
+        s = {"kind": "arrow", "p0": (100, 50), "p1": (60, 90)}
+        self.assertEqual(annotate.move_shape(s, 10, 5, self.BOX)["p1"], (70, 95))
+        far = annotate.move_shape(s, 999, -999, self.BOX)
+        self.assertEqual((far["p0"], far["p1"]), ((300, 0), (260, 40)))
+        self.assertEqual(s["p0"], (100, 50))                       # the original is kept for Undo
+
+
 if __name__ == "__main__":
     unittest.main()

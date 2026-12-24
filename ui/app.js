@@ -118,25 +118,28 @@
     $("toCard").classList.remove("drop-on");
     $("imgStage").classList.remove("drop-on");
     $("batchStage").classList.remove("drop-on");
+    $("pdfStage").classList.remove("drop-on");
   }
   function dropNote(text) { $("dropNote").textContent = text; $("dropNote").hidden = !text; }
   addEventListener("dragenter", (e) => {
-    // files dragged in while another tool is open: go to Copy & Move, which takes them
+    // files dragged in while another tool is open: go to Shift, which takes them
     const tl = body.dataset.tool;
-    if (carriesFiles(e) && tl !== "move" && tl !== "image" && body.dataset.view === "setup") setTool("move");
+    if (carriesFiles(e) && !["move", "image", "pdf"].includes(tl) && body.dataset.view === "setup") setTool("move");
     if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); $("batchStage").classList.add("drop-on"); }
+    if (carriesFiles(e) && tl === "pdf") { dragDepth++; $("pdfStage").classList.add("drop-on"); }
     if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
   addEventListener("dragleave", (e) => { if (carriesFiles(e) && --dragDepth <= 0) endDrag(); });
   addEventListener("dragover", (e) => {
     if (!carriesFiles(e)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = (inSetup() || body.dataset.tool === "image") ? "copy" : "none";
+    e.dataTransfer.dropEffect = (inSetup() || ["image", "pdf"].includes(body.dataset.tool)) ? "copy" : "none";
     if (inSetup()) markZone(e.target.closest && e.target.closest("#toCard") ? "dst" : "src");
   });
   addEventListener("drop", (e) => { e.preventDefault(); const z = dropZone; endDrag(); dropZone = z; });
 
   window.bmDropped = async (items) => {
     if (body.dataset.tool === "image") { imgDropped(items); return; }
+    if (body.dataset.tool === "pdf") { pdfDropped(items); return; }
     const zone = dropZone;
     dropZone = "src";
     if (!inSetup() || !items || !items.length) return;
@@ -166,7 +169,7 @@
     if (!state.src || !state.dst) { updateSummary(); return; }
     updateSummary();
     const counting = (n, b) => {
-      $("summary").innerHTML = `<div class="sum-card counting"><span class="pill wait">Counting files…</span>`
+      $("summary").innerHTML = `<div class="sum-card counting"><span class="pill wait">Counting…</span>`
         + (n ? `<span><b>${plural(n, "file")}</b></span><span><b>${bytes(b)}</b> so far</span>` : "") + `</div>`;
     };
     counting(0, 0);
@@ -210,7 +213,7 @@
     else if (!fits) status = extra
       ? `<span class="pill bad together">Not enough space together with the others in the queue: needs ${bytes(needs + extra)}, ${bytes(info.free)} free</span>`
       : `<span class="pill bad">Not enough space: needs ${bytes(needs)}, ${bytes(info.free)} free</span>`;
-    else status = `<span class="pill">Fits · ${bytes(info.free - needs - extra)} free afterwards</span>`;
+    else status = `<span class="pill">Fits · ${bytes(info.free - needs - extra)} free</span>`;
     s.innerHTML = `<div class="sum-card"><span><b>${plural(info.files, "file")}</b></span><span><b>${bytes(info.bytes)}</b></span>${status}</div>`;
 
     // Show on the destination bar how much space the transfer will take
@@ -226,7 +229,7 @@
   let last = null, queueKey = "";
   const isEnded = (s) => ["done", "cancelled", "failed"].includes(s.state) && !s.more;
   const busy = () => !!last && !isEnded(last);
-  const btnLabel = () => busy() ? "Add to queue" : "Start " + (mode() === "move" ? "moving" : "copying");
+  const btnLabel = () => busy() ? "Queue" : "Start";
 
   function makeMeta() {
     const i = state.info;
@@ -265,8 +268,8 @@
     const m = state.run;
     $("nodeSrc").querySelector(".node-name").textContent = m.src_drive || "Source";
     $("nodeDst").querySelector(".node-name").textContent = m.dst_drive?.name || "Destination";
-    $("nodeSrc").querySelector(".node-sub").textContent = m.mode === "move" ? "Moving from" : "Copying from";
-    $("nodeDst").querySelector(".node-sub").textContent = "to " + (m.dst_name || "");
+    $("nodeSrc").querySelector(".node-sub").textContent = m.mode === "move" ? "Moving" : "Copying";
+    $("nodeDst").querySelector(".node-sub").textContent = m.dst_name || "";
     const d = m.dst_drive, dst = $("nodeDst");
     if (d) {
       dst.querySelector(".cap-used").style.width = (d.used / d.total * 100) + "%";
@@ -307,7 +310,7 @@
     if (key === queueKey) return;
     queueKey = key;
     const html = q.length
-      ? `<div class="queue-head"><span>Waiting in the queue (${q.length})</span><button class="queue-clear" data-clear>Clear all</button></div><ul class="queue-list">`
+      ? `<div class="queue-head"><span>Queue (${q.length})</span><button class="queue-clear" data-clear>Clear</button></div><ul class="queue-list">`
         + q.map((it, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b title="${esc(it.name)}">&lrm;${esc(it.name)}</b>`
           + `<small>${it.mode === "move" ? "Move" : "Copy"} to ${esc(it.meta.dst_name || "")}${it.meta.bytes ? " · " + bytes(it.meta.bytes) : ""}</small></span>`
           + `<button class="q-x" data-id="${it.id}" aria-label="Remove ${esc(it.name)} from the queue" title="Remove"><svg><use href="#i-x"/></svg></button></li>`).join("")
@@ -334,14 +337,14 @@
     if (!show) return;
     el.classList.toggle("finished", ended);
     if (ended) {
-      $("runStripText").textContent = last.batch && last.batch.jobs > 1 ? "The queue has finished" : "Finished";
-      $("runStripGo").textContent = "Show result";
+      $("runStripText").textContent = "Finished";
+      $("runStripGo").textContent = "View";
       return;
     }
     const m = last.meta || {}, pct = last.total_bytes ? Math.floor(last.done_bytes / last.total_bytes * 100) : 0;
     const waiting = (last.queue || []).length;
     $("runStripText").textContent = `${m.mode === "move" ? "Moving" : "Copying"} “${m.name || ""}” · ${pct}%` + (waiting ? ` · ${waiting} waiting` : "");
-    $("runStripGo").textContent = "Show progress";
+    $("runStripGo").textContent = "View";
   }
 
   async function poll() {
@@ -370,17 +373,17 @@
     $("gauge").setAttribute("aria-valuenow", shown);
     state.targetPct = pct;
     if (reduceMotion || performance.now() - state.lastFrame > 500) paintPct(pct);
-    $("gaugeSub").textContent = s.state === "checking" ? (s.total_files ? "Counting · " + plural(s.total_files, "file") : "Getting ready")
-      : s.state === "cleaning" ? "Removing originals"
+    $("gaugeSub").textContent = s.state === "checking" ? (s.total_files ? "Counting · " + plural(s.total_files, "file") : "Preparing")
+      : s.state === "cleaning" ? "Cleaning"
       : `${bytes(s.done_bytes)} of ${bytes(s.total_bytes)}`;
 
     $("tSent").textContent = bytes(s.done_bytes);
     $("tSentSub").textContent = "of " + bytes(s.total_bytes);
     $("tFiles").textContent = s.done_files.toLocaleString();
     $("tFilesSub").textContent = "of " + s.total_files.toLocaleString() + (s.skipped ? ` · ${s.skipped} skipped` : "") + (s.error_count ? ` · ${s.error_count} failed` : "");
-    $("tSpeed").textContent = s.speed > 0 ? bytes(s.speed) : "–";
+    $("tSpeed").textContent = s.speed > 0 ? bytes(s.speed) + "/s" : "–";
     $("tLeft").textContent = s.left != null ? duration(s.left) : "–";
-    $("tLeftSub").textContent = duration(s.elapsed) + " so far";
+    $("tLeftSub").textContent = duration(s.elapsed) + " elapsed";
 
     $("curName").textContent = "\u200E" + (s.current || "–");
     $("curSize").textContent = s.current_size ? `${bytes(s.current_done)} of ${bytes(s.current_size)}` : "";
@@ -400,7 +403,7 @@
       drawChart();
     }
     state.rate = s.speed;
-    if (!state.stopping) $("cancelBtn").textContent = s.more ? "Skip this one" : "Cancel";
+    if (!state.stopping) $("cancelBtn").textContent = s.more ? "Skip" : "Cancel";
     renderLog(s);
   }
 
@@ -421,7 +424,7 @@
       `<li class="${i < fresh ? "new" : ""}"><span class="st ${r.status}"><svg><use href="${icon[r.status] || "#i-check"}"/></svg></span>` +
       `<span class="nm" title="${esc(r.name)}">&lrm;${esc(r.name)}</span><span class="sz">${bytes(r.size)}</span>` +
       (r.status === "error" ? `<span class="err-msg">${esc(errs[r.name] || "Failed")}</span>` : "") + `</li>`).join("")
-      || `<li class="empty">Files will appear here as they arrive.</li>`;
+      || `<li class="empty">Empty</li>`;
   }
 
   // Flying file packets: more and faster as the speed goes up
@@ -500,11 +503,11 @@
       if (b.problems) { use.setAttribute("href", "#i-x"); badge.classList.add("bad"); setPanel(true); }
       else if (b.stopped) { use.setAttribute("href", "#i-x"); badge.classList.add("warn"); }
       else use.setAttribute("href", "#i-check");
-      title = b.problems ? "Queue finished, with problems" : b.stopped ? "Queue finished" : "The whole queue is done";
+      title = b.problems ? "Problems" : b.stopped ? "Finished" : "Done";
       text = `${plural(b.jobs, "job")}: ${b.ok} done` + (b.stopped ? `, ${b.stopped} stopped` : "") + (b.problems ? `, ${b.problems} with problems` : "") + ".";
     } else if (s.state === "done") {
       use.setAttribute("href", "#i-check");
-      title = s.mode === "move" ? "All moved" : "All copied";
+      title = s.mode === "move" ? "Moved" : "Copied";
       text = s.instant ? "Same drive, so it was moved instantly." :
         `${plural(s.done_files - s.skipped, "file")} arrived safely in ${esc(m.dst_name || "")}.` + (s.skipped ? ` ${s.skipped} skipped.` : "");
     } else if (s.state === "cancelled") {
@@ -512,7 +515,7 @@
       title = "Stopped"; text = s.message;
     } else {
       use.setAttribute("href", "#i-x"); badge.classList.add("bad");
-      title = "Finished with problems"; text = s.message + " The Activity panel lists each file.";
+      title = "Problems"; text = s.message + " The Activity panel lists each file.";
       setPanel(true);
     }
     $("doneTitle").textContent = title;
@@ -540,7 +543,7 @@
     state.src = null; state.info = null;
     const c = $("fromCard");
     c.className = "end empty";
-    c.querySelector(".end-name").textContent = "Drop a file or folder here";
+    c.querySelector(".end-name").textContent = "Drop";
     c.querySelector(".end-path").textContent = "";
     c.querySelector(".cap").hidden = true;
     if (state.dst) api.drive(state.dst.path).then((d) => { state.dst.drive = d; fillEnd($("toCard"), state.dst, "drive"); });
@@ -556,12 +559,13 @@
   // Add a new tool here (and its <section class="view view-ID">): the first MAX_TABS get
   // a tab, every tool is in the Apps list.
   const TOOLS = [
-    { id: "move", name: "Copy & Move", icon: "#i-move", desc: "Copy or move big files and folders safely." },
-    { id: "capture", name: "Screen capture", icon: "#i-camera", desc: "Full screen or a box you drag. Saved and copied." },
-    { id: "color", name: "Color picker", icon: "#i-pipette", desc: "Pick any color on screen. Codes, matches, saved colors." },
-    { id: "image", name: "Image tool", icon: "#i-image", desc: "Crop, resize, or change a picture to JPG, PNG or WebP." },
+    { id: "move", name: "Shift", what: "Files", icon: "#i-move", desc: "Copy or move big files and folders safely." },
+    { id: "capture", name: "Snap", what: "Screen", icon: "#i-camera", desc: "Full screen or a box you drag. Saved and copied." },
+    { id: "color", name: "Hue", what: "Colors", icon: "#i-pipette", desc: "Pick any color on screen. Codes, matches, saved colors." },
+    { id: "image", name: "Morph", what: "Pictures", icon: "#i-image", desc: "Crop, resize, or change a picture to JPG, PNG or WebP." },
+    { id: "pdf", name: "Folio", what: "PDF", icon: "#i-pdf", desc: "Make a PDF smaller, remove or separate pages, add a signature or logo." },
   ];
-  const MAX_TABS = 4;
+  const MAX_TABS = 5;
 
   function setTool(id, focus) {
     if (!TOOLS.some((t) => t.id === id)) id = TOOLS[0].id;
@@ -577,8 +581,10 @@
     if (id === "capture") capRefresh();
     if (id === "color") colRefresh();
     if (id === "image") requestAnimationFrame(imFit);
+    if (id === "pdf") requestAnimationFrame(pdFit);
     if (id === "move") requestAnimationFrame(drawChart);
   }
+  window.bmOpenTool = (id) => setTool(id);      // the menu bar and tray open a tool directly
 
   $("tabs").innerHTML = TOOLS.slice(0, MAX_TABS).map((t) =>
     `<button class="tab" role="tab" data-tool="${t.id}" aria-selected="false" title="${esc(t.desc)}">` +
@@ -592,10 +598,10 @@
   });
 
   $("appsMenu").innerHTML = `<h3>Apps</h3>` + TOOLS.map((t) =>
-    `<button class="app-item" role="menuitem" data-tool="${t.id}"><span class="app-ico"><svg><use href="${t.icon}"/></svg></span>` +
-    `<span><strong>${esc(t.name)}</strong><small>${esc(t.desc)}</small></span></button>`).join("") +
+    `<button class="app-item" role="menuitem" data-tool="${t.id}" title="${esc(t.desc)}"><span class="app-ico"><svg><use href="${t.icon}"/></svg></span>` +
+    `<span><strong>${esc(t.name)}</strong><small>${esc(t.what)}</small></span></button>`).join("") +
     `<div class="app-item soon" role="menuitem" aria-disabled="true"><span class="app-ico"><svg><use href="#i-plus"/></svg></span>` +
-    `<span><strong>More tools</strong><small>New tools will appear here.</small></span></div>`;
+    `<span><strong>Soon</strong></span></div>`;
   function setMenu(open) {
     $("appsMenu").hidden = !open;
     $("appsBtn").setAttribute("aria-expanded", String(open));
@@ -629,16 +635,15 @@
     $("startupRow").hidden = i.startup === null || i.startup === undefined;
     $("startupSw").checked = !!i.startup;
     if (i.mac) {
-      $("startupName").textContent = "Start with your Mac";
-      $("startupNote").textContent = "Waits quietly in the menu bar, at the top of the screen.";
+      $("startupRow").title = "Start with your Mac. Waits quietly in the menu bar, at the top of the screen.";
     }
     $("shotArea").hidden = !i.area;
-    $("recentCount").textContent = i.recent.length ? plural(i.recent.length, "picture") + " · newest first" : "";
+    $("recentCount").textContent = i.recent.length ? plural(i.recent.length, "picture") : "";
     $("recent").innerHTML = i.recent.map((r) =>
       `<button class="pic${r.path === newPath ? " new" : ""}" data-path="${esc(r.path)}" title="Open ${esc(r.name)}">` +
       `<span class="pic-img" style="background-image:url('${r.thumb || ""}')"></span>` +
       `<span class="pic-name">${esc(r.name.replace(/\.png$/i, ""))}</span></button>`).join("")
-      || `<p class="empty">Your pictures will show here.</p>`;
+      || `<p class="empty">Empty</p>`;
   }
   async function shoot(kind) {
     if (capBusy) return;
@@ -675,16 +680,15 @@
   const hexOk = (h) => /^#[0-9A-F]{6}$/i.test(h);
   function colNote(text, bad) {
     const n = $("colNote");
-    const show = (on) => { n.hidden = !on; $("colLead").hidden = on; };
-    n.textContent = text || ""; n.classList.toggle("bad", !!bad); show(!!text);
+    n.textContent = text || ""; n.classList.toggle("bad", !!bad); n.hidden = !text;
     clearTimeout(col.timer);
-    if (text && !bad) col.timer = setTimeout(() => show(false), 5000);
+    if (text && !bad) col.timer = setTimeout(() => { n.hidden = true; }, 5000);
   }
   const chip = (hex) => `<button class="chip${col.now && col.now.hex === hex ? " on" : ""}" data-hex="${hex}" style="background:${hex}" title="${hex}" aria-label="${hex}"></button>`;
   function paintLists() {
-    $("savedChips").innerHTML = col.saved.map(chip).join("") || `<p class="empty">Press Save to keep a color here.</p>`;
+    $("savedChips").innerHTML = col.saved.map(chip).join("") || `<p class="empty">Empty</p>`;
     $("savedCount").textContent = col.saved.length ? plural(col.saved.length, "color") : "";
-    $("recentChips").innerHTML = col.recent.map(chip).join("") || `<p class="empty">Your last picks will show here.</p>`;
+    $("recentChips").innerHTML = col.recent.map(chip).join("") || `<p class="empty">Empty</p>`;
     $("recentClear").hidden = !col.recent.length;
     const on = !!col.now && col.saved.includes(col.now.hex);
     $("colSave").classList.toggle("on", on);
@@ -696,17 +700,17 @@
     const sw = $("swatch");
     sw.style.background = d.hex;
     sw.style.color = d.text_color;
-    $("swatchName").textContent = (d.name_exact ? "" : "Like ") + d.name;
+    $("swatchName").textContent = (d.name_exact ? "" : "≈ ") + d.name;
     $("swatchHex").textContent = d.hex;
     $("colType").classList.remove("bad");
     $("formats").innerHTML = d.formats.map((f) =>
       `<li><button class="fmt" data-copy="${esc(f.value)}" title="Click to copy"><b>${f.label}</b><span>${esc(f.value)}</span><svg><use href="#i-copy"/></svg></button></li>`).join("");
     const cc = (label, ratio, bg, fg) => {
-      const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "Big text only" : "Poor";
+      const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "Large" : "Poor";
       return `<div class="cc" style="background:${bg};color:${fg}"><span>${label}</span><span><b>${ratio.toFixed(1)}</b> <small>${grade}</small></span></div>`;
     };
-    $("contrast").innerHTML = cc("On white", d.contrast_white, "#FFFFFF", d.hex) + cc("On black", d.contrast_black, "#000000", d.hex);
-    const names = { complementary: "Opposite", analogous: "Next to it", triadic: "Three-way", split: "Split opposite", shades: "Light to dark" };
+    $("contrast").innerHTML = cc("White", d.contrast_white, "#FFFFFF", d.hex) + cc("Black", d.contrast_black, "#000000", d.hex);
+    const names = { complementary: "Opposite", analogous: "Neighbors", triadic: "Triad", split: "Split", shades: "Shades" };
     const ink = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? "#000" : "#fff"; };
     $("matches").innerHTML = Object.entries(d.matches).map(([k, list]) =>
       `<div class="match-row"><span>${names[k]}</span><div class="strip">` +
@@ -781,7 +785,7 @@
     n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad);
     if (text && revealPath) {
       const b = document.createElement("button");
-      b.className = "link-btn"; b.textContent = "Show in folder"; b.onclick = () => api.image_reveal(revealPath);
+      b.className = "link-btn"; b.textContent = "Show"; b.title = "Show in folder"; b.onclick = () => api.image_reveal(revealPath);
       n.append(b);
     }
     clearTimeout(im.noteTimer);
@@ -973,23 +977,23 @@
   };
   $("pxPills").addEventListener("click", (e) => { const b = e.target.closest(".pill"); if (b) { $("wIn").value = b.dataset.w; $("wIn").dispatchEvent(new Event("input")); } });
   const FMT_HINT = {
-    png: "Sharp, keeps see-through parts. Bigger file.",
-    jpg: "Small file, good for photos.",
-    webp: "Smallest file. Works in most apps and browsers.",
+    png: "Sharpest",
+    jpg: "Small",
+    webp: "Smallest",
   };
   function setFmt(f, quiet) {
     im.fmt = f;
     if (!quiet) localStorage.setItem("bm-img-fmt", f);
     for (const b of $("fmtSeg").children) b.classList.toggle("on", b.dataset.f === f);
     $("qRow").hidden = f === "png";
-    $("fmtHint").textContent = FMT_HINT[f] + (f === "jpg" && im.hasAlpha ? " See-through parts become white." : "");
+    $("fmtHint").textContent = FMT_HINT[f] + (f === "jpg" && im.hasAlpha ? ". See-through parts become white." : "");
     imUpdate();
   }
   $("fmtSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFmt(b.dataset.f); });
   $("qIn").addEventListener("input", () => { $("qVal").textContent = $("qIn").value; imUpdate(); });
   function resultLine(extra) {
     const [w, h] = outSize();
-    $("resultLine").innerHTML = extra || `Result: <b>${w} × ${h}</b>${im.est ? ` · about <b>${esc(im.est)}</b>` : ""}${im.srcBytes ? ` <span class="muted">(was ${esc(im.srcBytes)})</span>` : ""}`;
+    $("resultLine").innerHTML = extra || `<b>${w} × ${h}</b>${im.est ? ` · ${im.srcBytes ? esc(im.srcBytes) + " → " : ""}<b>≈ ${esc(im.est)}</b>` : ""}`;
   }
   function imUpdate() {
     if (!im.loaded) return;
@@ -1045,9 +1049,6 @@
     if (bt.running && m !== "folder") { imNote("Wait until the folder is finished, or press Stop.", true); return; }
     body.dataset.imgmode = m;
     for (const b of $("imgMode").children) b.classList.toggle("on", b.dataset.mode === m);
-    $("imgLead").textContent = m === "folder"
-      ? "Pick a folder. Every picture inside is converted into a new folder. Your originals are not touched."
-      : "Open a picture, then crop it, make it smaller or change its type.";
     if (m === "one") requestAnimationFrame(imFit);
   }
   $("imgMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setImgMode(b.dataset.mode); });
@@ -1066,7 +1067,7 @@
     const size = o.size.mode === "fit"
       ? `Each picture is ${box}. The shape is kept, nothing is stretched${o.size.no_enlarge ? ", and small pictures stay small" : ""}.`
       : "Each picture keeps its own size.";
-    return `All are saved as <b>${name}</b> in a new folder called <b>${esc(bt.folder.name)}-converted</b>, next to this one. ${size}`;
+    return `All are saved as <b>${name}</b> in a new folder, <b>${esc(bt.folder.name)}-converted</b>. Your originals are not touched. ${size}`;
   }
   function bRefresh() {
     const f = bt.folder, ok = !!f && f.pictures > 0 && !bt.running;
@@ -1074,14 +1075,13 @@
     $("batchGo").disabled = !ok;
     $("batchPick").disabled = bt.running;
     for (const b of $("imgMode").children) b.disabled = bt.running;
-    $("bSizeHint").textContent = bt.mode === "fit" ? "Every picture fits inside the box. The shape is always kept." : "Every picture keeps its own size.";
     $("bFit").hidden = bt.mode !== "fit";
     for (const b of $("bSizeMode").children) b.classList.toggle("on", b.dataset.m === bt.mode);
     for (const b of $("bFmt").children) b.classList.toggle("on", b.dataset.f === bt.fmt);
     $("bQRow").hidden = bt.fmt === "png";
     $("bFmtHint").textContent = FMT_HINT[bt.fmt];
     $("bResult").innerHTML = f
-      ? (f.pictures ? `<b>${pl(f.pictures, "picture", "pictures")}</b> will be converted` : `<span class="bad-text">No pictures in this folder.</span>`)
+      ? (f.pictures ? `<b>${pl(f.pictures, "picture", "pictures")}</b>` : `<span class="bad-text">No pictures in this folder.</span>`)
       : "&nbsp;";
     if (f && !bt.running && !$("bReady").hidden) $("bPlan").innerHTML = bPlanText();
   }
@@ -1091,13 +1091,13 @@
     $("bName").textContent = r.name; $("bName").title = r.path;
     $("bCounts").textContent = r.pictures
       ? `${pl(r.pictures, "picture", "pictures")} · ${r.bytes_text}`
-      : "No pictures found";
+      : "Empty";
     const bits = [];
     if (r.folders) bits.push(pl(r.folders, "sub-folder", "sub-folders"));
     if (r.other) bits.push(`${pl(r.other, "other file", "other files")} will be skipped`);
     $("bOther").textContent = bits.join(" · ");
     bShow("bReady");
-    $("bPlan").innerHTML = r.pictures ? bPlanText() : "Pick another folder, or tick “Include pictures in sub-folders”.";
+    $("bPlan").innerHTML = r.pictures ? bPlanText() : "Pick another folder, or tick “Subfolders”.";
     bRefresh();
   }
   async function batchLook(path) {
@@ -1160,7 +1160,7 @@
   function batchFinished(s) {
     bt.running = false;
     const stopped = s.state === "cancelled", failedAll = s.state === "failed" || (s.ok === 0 && s.done > 0);
-    $("bDoneTitle").textContent = stopped ? "Stopped" : failedAll ? "Nothing was converted" : "All done";
+    $("bDoneTitle").textContent = stopped ? "Stopped" : failedAll ? "Failed" : "Done";
     const icon = $("bDoneIcon");
     icon.classList.toggle("warn", stopped || failedAll);
     icon.firstElementChild.setAttribute("href", stopped || failedAll ? "#i-x" : "#i-check");
@@ -1183,6 +1183,214 @@
   };
   bRefresh();
   setImgMode("one");
+
+  // ---------- PDF tool ----------
+  // Pages keep their number from the opened file (i). Deleted ones are only marked until Save.
+  const pd = { info: null, pages: [], cur: 0, undo: [], stamps: [], on: null, level: "medium", busy: false, timer: null, run: 0, seen: null };
+  const pdLeft = () => pd.pages.filter((p) => !p.gone);
+  const pdPicked = () => { const t = pdLeft().filter((p) => p.tick); return t.length ? t : pdLeft().filter((p) => p.i === pd.cur); };
+  function pdNote(text, bad, path) {
+    const n = $("pdfNote");
+    n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad);
+    if (path) {
+      const b = document.createElement("button");
+      b.className = "link-btn"; b.textContent = "Show"; b.title = "Show in folder"; b.onclick = () => api.image_reveal(path);
+      n.append(b);
+    }
+    clearTimeout(pd.timer);
+    if (text && !bad) pd.timer = setTimeout(() => { n.hidden = true; }, path ? 14000 : 6000);
+  }
+  function pdLoad(r) {
+    if (!r) return;
+    if (r.error) { pdNote(r.error, true); return; }
+    Object.assign(pd, { info: r, pages: r.pages.map((s, i) => ({ i, w: s.w, h: s.h, tick: false, gone: false })), cur: 0, undo: [], stamps: [], on: null });
+    $("pdfSteps").disabled = false; $("pdfDrop").hidden = true; $("pdfPage").hidden = false; $("pdfThumbs").hidden = false;
+    pdNote(r.signed ? "This PDF has a digital signature. A new copy will not keep it." : "");
+    pdThumbs(); pdShow(0);
+  }
+  function pdThumbs() {
+    if (pd.seen) pd.seen.disconnect();
+    $("pdfThumbs").innerHTML = pdLeft().map((p) => `<div class="thumb" data-i="${p.i}"><button class="view-page" aria-label="Page ${p.i + 1}"></button>` +
+      `<input type="checkbox" aria-label="Tick page ${p.i + 1}"${p.tick ? " checked" : ""}><span>${p.i + 1}</span></div>`).join("");
+    // Small pictures are drawn only when they scroll into sight, so a long PDF opens at once.
+    const fill = async (t) => {
+      const p = pd.pages[+t.dataset.i], info = pd.info;
+      p.thumb = p.thumb || await api.pdf_page(p.i, 108);
+      if (p.thumb && info === pd.info) t.querySelector(".view-page").innerHTML = `<img src="${p.thumb}" alt="">`;
+    };
+    pd.seen = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { pd.seen.unobserve(e.target); fill(e.target); } }),
+      { root: $("pdfThumbs"), rootMargin: "0px 200px" });
+    document.querySelectorAll(".thumb").forEach((t, n) => { if (n < 12 || pd.pages[+t.dataset.i].thumb) fill(t); else pd.seen.observe(t); });
+    pdMark();
+  }
+  function pdMark() {
+    const left = pdLeft(), ticked = left.filter((p) => p.tick).length;
+    document.querySelectorAll(".thumb").forEach((t) => {
+      const on = +t.dataset.i === pd.cur;
+      t.classList.toggle("on", on);
+      t.querySelector(".view-page").setAttribute("aria-current", on ? "page" : "false");
+    });
+    $("pdfCount").textContent = ticked ? `${ticked} of ${left.length}` : left.length;
+    $("pdfUndo").disabled = !pd.undo.length;
+    $("pdfDelete").disabled = pdPicked().length >= left.length;
+    $("pdfSplit").disabled = left.length < 2;
+    $("pdfSave").disabled = pd.busy || (!pd.level && !pd.stamps.length && left.length === pd.pages.length);
+    $("pdfInfo").textContent = pd.info ? `${pd.info.name} · ${pd.info.bytes_text}` : "";
+  }
+  async function pdShow(i) {
+    pd.cur = i;
+    const run = ++pd.run, img = $("pdfPrev");
+    img.alt = "Page " + (i + 1);
+    if (pd.pages[i].thumb) img.src = pd.pages[i].thumb; else img.removeAttribute("src");
+    pdFit(); pdMark();
+    const t = document.querySelector(`.thumb[data-i="${i}"]`);
+    if (t) {                                  // sideways only: the window itself must not jump
+      const row = $("pdfThumbs"), a = t.offsetLeft - row.offsetLeft, b = a + t.offsetWidth;
+      if (a < row.scrollLeft) row.scrollLeft = a - 8; else if (b > row.scrollLeft + row.clientWidth) row.scrollLeft = b - row.clientWidth + 8;
+    }
+    const url = await api.pdf_page(i, 1400);
+    if (run !== pd.run) return;
+    if (url) img.src = url; else pdNote("This page cannot be shown.", true);
+  }
+  function pdFit() {
+    if (!pd.info) return;
+    const st = $("pdfStage"), p = pd.pages[pd.cur], sw = st.clientWidth - 28, sh = st.clientHeight - 28;
+    if (sw < 40 || sh < 40) return;
+    const k = Math.min(sw / p.w, sh / p.h);
+    $("pdfPage").style.width = p.w * k + "px"; $("pdfPage").style.height = p.h * k + "px";
+    pdPaint();
+  }
+  new ResizeObserver(pdFit).observe($("pdfStage"));
+
+  // --- signature and logo: x, y and w are parts of the page, so they fit any size ---
+  function pdHold(s) {                       // keep it whole and on the page
+    const p = pd.pages[pd.cur], tall = (w) => w * p.w / s.ratio / p.h;
+    s.w = clampN(s.w, 0.03, Math.min(1, s.ratio * p.h / p.w));
+    s.x = clampN(s.x, 0, 1 - s.w); s.y = clampN(s.y, 0, Math.max(0, 1 - tall(s.w)));
+  }
+  function pdPaint(focus) {
+    $("pdfStamps").innerHTML = pd.stamps.filter((s) => s.page === null || s.page === pd.cur).map((s) =>
+      `<div class="stamp${s === pd.on ? " on" : ""}" data-id="${s.id}" tabindex="0" role="img" aria-label="${s.kind}. Arrow keys move it, Delete removes it." ` +
+      `style="left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%"><img src="${s.preview}" alt="" draggable="false"><i></i><button title="Remove" aria-label="Remove"><svg><use href="#i-x"/></svg></button></div>`).join("");
+    $("pdfAllRow").hidden = !pd.on; $("pdfAll").checked = !!pd.on && pd.on.page === null;
+    if (focus && pd.on) { const el = document.querySelector(`.stamp[data-id="${pd.on.id}"]`); if (el) el.focus({ preventScroll: true }); }
+    pdMark();
+  }
+  function pdAdd(r, kind) {
+    if (!r) return;
+    if (r.error) { pdNote(r.error, true); return; }
+    const s = { ...r, kind, page: pd.cur, w: 0.3, x: 0, y: 0 };
+    if (kind === "Signature") { s.x = 0.6; s.y = 0.82; } else { s.x = 0.06; s.y = 0.04; }
+    pdHold(s); pd.stamps.push(s); pd.on = s; pdPaint(true);
+  }
+  const pdStampOf = (el) => pd.stamps.find((s) => s.id === el.dataset.id);
+  function pdRemove(s) { pd.stamps = pd.stamps.filter((x) => x !== s); pd.on = null; pdPaint(); }
+  $("pdfStage").addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(".stamp");
+    if (!el) { if (pd.on) { pd.on = null; pdPaint(); } return; }
+    const s = pdStampOf(el);
+    if (e.target.closest("button")) { pdRemove(s); return; }
+    e.preventDefault();
+    const rc = $("pdfPage").getBoundingClientRect(), from = { x: e.clientX, y: e.clientY, s: { ...s } }, grow = e.target.tagName === "I";
+    pd.on = s; pdPaint(true);
+    const move = (m) => {
+      const dx = (m.clientX - from.x) / rc.width, dy = (m.clientY - from.y) / rc.height;
+      if (grow) s.w = Math.min(from.s.w + dx, 1 - s.x, (1 - s.y) * s.ratio * rc.height / rc.width); else { s.x = from.s.x + dx; s.y = from.s.y + dy; }
+      pdHold(s);
+      const now = document.querySelector(`.stamp[data-id="${s.id}"]`);
+      if (now) Object.assign(now.style, { left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%" });
+    };
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  });
+  $("pdfStamps").addEventListener("focusin", (e) => {
+    const el = e.target.closest(".stamp"), s = el && pdStampOf(el);
+    if (s && s !== pd.on) { pd.on = s; pdPaint(true); }
+  });
+  $("pdfStamps").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pdRemove(pdStampOf(b.closest(".stamp"))); });
+  $("pdfStamps").addEventListener("keydown", (e) => {
+    const s = pd.on, step = e.shiftKey ? 0.05 : 0.01, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!s || e.target.tagName === "BUTTON") return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); pdRemove(s); }
+    else if (e.key === "+" || e.key === "-") { s.w += e.key === "+" ? 0.02 : -0.02; pdHold(s); pdPaint(true); }
+    else if (go) { e.preventDefault(); s.x += go[0] * step; s.y += go[1] * step; pdHold(s); pdPaint(true); }
+  });
+  $("pdfAll").onchange = (e) => { if (pd.on) { pd.on.page = e.target.checked ? null : pd.cur; pdPaint(); } };
+  $("pdfLogo").onclick = async () => pdAdd(await api.pdf_logo(), "Logo");
+
+  // --- the drawing pad ---
+  const pad = { ctx: $("padInk").getContext("2d"), last: null };
+  const padClear = () => pad.ctx.clearRect(0, 0, $("padInk").width, $("padInk").height);
+  const padAt = (e) => { const c = $("padInk"), r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
+  $("pdfSign").onclick = () => { padClear(); $("pdfPad").showModal(); };
+  $("padClear").onclick = padClear;
+  $("padCancel").onclick = () => $("pdfPad").close();
+  $("padDone").onclick = async () => {
+    const r = await api.pdf_sign($("padInk").toDataURL("image/png"));
+    $("pdfPad").close();
+    pdAdd(r, "Signature");
+  };
+  $("padInk").addEventListener("pointerdown", (e) => { pad.last = pad.mid = padAt(e); $("padInk").setPointerCapture(e.pointerId); });
+  $("padInk").addEventListener("pointermove", (e) => {
+    if (!pad.last) return;
+    const p = padAt(e), mid = { x: (pad.last.x + p.x) / 2, y: (pad.last.y + p.y) / 2 }, c = pad.ctx;
+    c.strokeStyle = "#0b1220"; c.lineWidth = 6; c.lineCap = c.lineJoin = "round";
+    c.beginPath(); c.moveTo(pad.mid.x, pad.mid.y); c.quadraticCurveTo(pad.last.x, pad.last.y, mid.x, mid.y); c.stroke();   // round curves, not corners
+    pad.last = p; pad.mid = mid;
+  });
+  for (const n of ["pointerup", "pointercancel"]) $("padInk").addEventListener(n, () => { pad.last = null; });
+
+  // --- open, pages, save ---
+  function pdMayReplace() {
+    if (pd.busy) { pdNote("Wait until saving is finished.", true); return false; }
+    return true;
+  }
+  $("pdfOpen").onclick = async () => { if (pdMayReplace()) pdLoad(await api.pdf_open_dialog()); };
+  function pdfDropped(items) {
+    const f = (items || []).find((i) => !i.is_folder);
+    if (!pdMayReplace()) return;
+    if (!f) { pdNote("Drop a PDF here.", true); return; }
+    api.pdf_open(f.path).then(pdLoad);
+  }
+  $("pdfThumbs").addEventListener("click", (e) => { const b = e.target.closest(".view-page"); if (b) { pd.on = null; pdShow(+b.parentNode.dataset.i); } });
+  $("pdfThumbs").addEventListener("change", (e) => { pd.pages[+e.target.closest(".thumb").dataset.i].tick = e.target.checked; pdMark(); });
+  $("pdfDelete").onclick = () => {
+    const go = pdPicked();
+    if (go.length >= pdLeft().length) return;
+    go.forEach((p) => { p.gone = true; p.tick = false; });
+    pd.undo.push(go.map((p) => p.i)); pd.on = null;
+    const left = pdLeft();
+    pdThumbs(); pdShow((left.find((p) => p.i >= pd.cur) || left[left.length - 1]).i);
+  };
+  $("pdfUndo").onclick = () => {
+    const back = pd.undo.pop();
+    if (!back) return;
+    back.forEach((i) => { pd.pages[i].gone = false; });
+    pdThumbs(); pdShow(back[0]);
+  };
+  $("pdfLevel").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    pd.level = b.dataset.l;
+    for (const x of $("pdfLevel").children) x.classList.toggle("on", x === b);
+    pdMark();
+  });
+  async function pdSave(what, pages, btn) {
+    if (pd.busy || !pd.info || !pages.length) return;
+    const name = btn.textContent;
+    pd.busy = true; $("pdfSteps").disabled = true; btn.textContent = "Saving…"; pdNote("");
+    try {
+      const r = await api.pdf_save({ what, pages: pages.map((p) => p.i), level: pd.level || null, stamps: pd.stamps.map(({ id, page, x, y, w }) => ({ id, page, x, y, w })) });
+      if (r.error) pdNote(r.error, true);
+      else if (r.same) pdNote("This PDF is already as small as it gets. Nothing was saved.");
+      else if (what === "split") pdNote(`Saved ${plural(r.count, "PDF")} in ${r.name}.`, false, r.path);
+      else pdNote(`Saved ${r.name} · ${what === "save" ? r.before_text + " → " : ""}${r.after_text}`, false, r.path);
+    } finally { pd.busy = false; $("pdfSteps").disabled = false; btn.textContent = name; pdMark(); }
+  }
+  $("pdfSave").onclick = () => pdSave("save", pdLeft(), $("pdfSave"));
+  $("pdfExtract").onclick = () => pdSave("extract", pdPicked(), $("pdfExtract"));
+  $("pdfSplit").onclick = () => pdSave("split", pdLeft(), $("pdfSplit"));
+
 
   // Drag the line between tools and gallery. Limits: tools 232-420 px, gallery at least 220 px.
   function setCapLeft(w, save) {

@@ -59,5 +59,39 @@ class PainterTest(unittest.TestCase):
         self.assertEqual(img.getbbox() and img.getchannel("A").getbbox(), None)
 
 
+@unittest.skipUnless(sys.platform == "win32", "the notes screen is Windows only")
+class MoveToolTest(unittest.TestCase):
+    def test_drag_moves_a_note_and_undo_puts_it_back(self):
+        import area_win
+        from PIL import Image
+        from System.Windows.Forms import MouseButtons, MouseEventArgs
+        sel = area_win.AreaSelector(Image.new("RGB", (400, 300)), 0, 0, edit=True)
+        try:
+            sel.box = (0, 0, 300, 200)
+            sel.enter_edit()
+            sel.shapes = [{"kind": "box", "color": (239, 68, 68), "p0": (20, 20), "p1": (80, 60)}]
+            sel.tool = "move"
+
+            def at(x, y):
+                return MouseEventArgs(MouseButtons.Left, 1, x, y, 0)
+            sel.edit_mouse_down(at(50, 40))
+            sel.edit_mouse_move(at(60, 45))
+            sel.edit_mouse_move(at(90, 70))
+            sel.edit_mouse_up(at(90, 70))
+            self.assertEqual(sel.shapes[0]["p0"], (60, 50))
+            sel.undo()
+            self.assertEqual(sel.shapes[0]["p0"], (20, 20))
+        finally:
+            sel.free()
+
+    def test_menu_icons_are_drawn(self):
+        import tools
+        import tray
+        for t in tools.TOOLS:
+            bmp = tray.symbol_image(t[4])
+            if bmp is not None:
+                self.assertTrue(any(bmp.GetPixel(x, y).A for x in range(32) for y in range(32)), t[1])
+
+
 if __name__ == "__main__":
     unittest.main()

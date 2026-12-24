@@ -15,12 +15,13 @@ PALETTE = [
 ]
 # (id, label) in toolbar order
 TOOLS = [
+    ("move", "Move"),
     ("dot", "Dot"),
     ("line", "Line"),
     ("arrow", "Arrow"),
     ("box", "Box"),
     ("circle", "Circle"),
-    ("text", "Text note"),
+    ("text", "Text"),
 ]
 STROKE = 4          # line width in picture pixels
 DOT_R = 8           # radius of the dot
@@ -100,6 +101,38 @@ def callout_layout(anchor, text_w, text_h, clip, pad_x=10, pad_y=6, gap=14, tail
     return {"rect": (x, y, w, h),
             "tail": [(cx - tail_w / 2, edge_y), (ax, ay), (cx + tail_w / 2, edge_y)],
             "below": below}
+
+
+def _near_line(p, a, b, reach):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    t = 0 if length == 0 else max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) <= reach
+
+
+def hit_shape(s, p, bubble=None, reach=10):
+    """Is the mouse on this note? Boxes and circles can be grabbed anywhere inside.
+    bubble: the (x, y, w, h) of a text note, which depends on the font."""
+    a, b = s["p0"], s.get("p1", s["p0"])
+    if s["kind"] == "dot":
+        return math.hypot(p[0] - a[0], p[1] - a[1]) <= DOT_R + reach
+    if s["kind"] in ("line", "arrow"):
+        return _near_line(p, a, b, reach)
+    if s["kind"] == "text":
+        if bubble is None:
+            return False
+        x, y, w, h = bubble
+        return x <= p[0] <= x + w and y <= p[1] <= y + h or _near_line(p, a, (max(x, min(x + w, a[0])), y + h / 2), reach)
+    l, t, r, btm = norm_rect(a, b)
+    return l - reach <= p[0] <= r + reach and t - reach <= p[1] <= btm + reach
+
+
+def move_shape(s, dx, dy, box):
+    """A copy of the note, moved but kept whole inside the picture."""
+    l, t, r, b = norm_rect(s["p0"], s.get("p1", s["p0"]))
+    dx = max(box[0] - l, min(box[2] - r, dx))
+    dy = max(box[1] - t, min(box[3] - b, dy))
+    return dict(s, **{k: (s[k][0] + dx, s[k][1] + dy) for k in ("p0", "p1") if k in s})
 
 
 def shape_bounds(s, margin=26):

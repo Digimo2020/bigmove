@@ -105,7 +105,8 @@ body[data-tool="move"][data-view="run"] .view-run,
 body[data-tool="move"][data-view="done"] .view-done { display: flex; flex-direction: column; gap: var(--s3); }
 body[data-tool="capture"] .view-capture,
 body[data-tool="color"] .view-color,
-body[data-tool="image"] .view-image { display: grid; overflow: hidden; }
+body[data-tool="image"] .view-image,
+body[data-tool="pdf"] .view-pdf { display: grid; overflow: hidden; }
 
 /* Everything above the action bar keeps a readable width when the window is made large. */
 .view-setup > *, .view-run > *, .view-done > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
@@ -378,7 +379,7 @@ body[data-view="run"].active .node-ico .dot { fill: currentColor; animation: bli
 
 /* ---------- Tools with two columns: controls left, result right ---------- */
 .view-capture { grid-template-columns: var(--cap-left, 264px) 13px minmax(0, 1fr); }
-.view-color, .view-image { grid-template-columns: 264px minmax(0, 1fr); gap: var(--s3); }
+.view-color, .view-image, .view-pdf { grid-template-columns: 264px minmax(0, 1fr); gap: var(--s3); }
 .cap-tools, .col-left, .img-left { min-height: 0; overflow-y: auto; padding: 2px; margin: -2px; }
 
 /* Screen capture */
@@ -491,15 +492,12 @@ body.cap-resizing { cursor: col-resize; }
 .img-toast { position: absolute; left: var(--s4); right: var(--s4); top: var(--s4); z-index: 5; margin: 0; box-shadow: var(--float); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .img-toast.bad { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
 .img-toast .link-btn { margin-left: var(--s1); color: inherit; font-weight: 600; }
-body[data-img="1"] .view-image .lead { display: none; }
 
 /* Image tool: whole folder */
 .batch-only { display: none; }
 body[data-imgmode="folder"] .one-only { display: none; }
 body[data-imgmode="folder"] #batchLeft { display: block; }
 body[data-imgmode="folder"] #batchStage { display: grid; }
-body[data-imgmode="folder"] .view-image .lead { display: block; }
-body[data-imgmode="folder"][data-bfolder="1"] .view-image .lead { display: none; }
 .b-open, .b-actions { grid-template-columns: 1fr; }
 .b-times { color: var(--muted); }
 .b-check { display: flex; align-items: center; gap: 6px; width: 100%; font-size: var(--t-s); cursor: pointer; }
@@ -519,14 +517,40 @@ body[data-imgmode="folder"][data-bfolder="1"] .view-image .lead { display: none;
 .b-problems li { padding: 1px 0; overflow-wrap: anywhere; }
 .b-done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); margin-top: var(--s2); }
 
+/* PDF tool */
+.pdf-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
+.pdf-all { margin-top: var(--s2); }
+.pdf-page { position: relative; line-height: 0; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+.pdf-page > img { display: block; width: 100%; height: 100%; }
+.stamp { position: absolute; cursor: move; touch-action: none; outline: 1px dashed transparent; outline-offset: 2px; }
+.stamp img { width: 100%; height: auto; display: block; pointer-events: none; }
+.stamp:hover, .stamp.on { outline-color: var(--accent); }
+.stamp:focus-visible { outline: 2px solid var(--accent); }
+.stamp i { position: absolute; right: -8px; bottom: -8px; width: 13px; height: 13px; background: #fff; border: 2px solid var(--accent); border-radius: 3px; cursor: nwse-resize; }
+.stamp button { position: absolute; right: -10px; top: -10px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #11161d; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.stamp button svg { width: 11px; height: 11px; stroke-width: 2.6; }
+.stamp:not(.on) i, .stamp:not(.on) button { display: none; }
+.pdf-thumbs { flex: none; display: flex; gap: var(--s2); overflow-x: auto; padding: 3px 3px 6px; }
+.thumb { position: relative; flex: none; width: 54px; }
+.thumb .view-page { width: 54px; height: 70px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); display: grid; place-items: center; overflow: hidden; cursor: pointer; }
+.thumb .view-page img { max-width: 100%; max-height: 100%; display: block; }
+.thumb.on .view-page { outline: 2px solid var(--accent); outline-offset: 1px; }
+.thumb input { position: absolute; right: 3px; top: 3px; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.thumb span { display: block; margin-top: 3px; text-align: center; font-size: var(--t-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pdf-pad { width: min(520px, calc(100vw - 32px)); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); box-shadow: var(--float); }
+.pdf-pad::backdrop { background: rgba(0, 0, 0, .4); }
+.pdf-pad canvas { display: block; width: 100%; height: auto; margin: var(--s2) 0; background: #fff; border: 1px solid var(--line); border-radius: var(--r-s); cursor: crosshair; touch-action: none; }
+.pad-actions { display: flex; justify-content: flex-end; gap: var(--s1); }
+.pad-actions .btn:first-child { margin-right: auto; }
+
 /* ---------- Less room ---------- */
 /* Tab names go first: the open tab keeps its name, the others keep icon and tooltip. */
-@container main (max-width: 580px) {
+@container main (max-width: 520px) {
   .tab[aria-selected="false"] span { display: none; }
 }
 /* Then the two columns become one that scrolls. */
 @container main (max-width: 540px) {
-  .view-capture, .view-color, .view-image { grid-template-columns: minmax(0, 1fr); gap: var(--s2); align-content: start; grid-auto-rows: max-content; }
+  .view-capture, .view-color, .view-image, .view-pdf { grid-template-columns: minmax(0, 1fr); gap: var(--s2); align-content: start; grid-auto-rows: max-content; }
   body[data-tool] .main .view { overflow-y: auto; }
   .cap-split { display: none; }
   .cap-tools, .col-left, .img-left, .col-right, .recent { overflow: visible; }
