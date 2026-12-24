@@ -59,6 +59,7 @@ window.BigMoveDemo = function () {
     pdf_take_out: async (spots) => { window.__noTitle = spots.length > 0; return null; },
     stash_load: async () => window.__stash || (window.__stash = { current: 0, starters: ["Name", "Phone", "Email"], profiles: [["Personal", "Ana Exemplo", "ana@example.com"], ["Studio", "Exemplo Lda", "studio@example.com"], ["Rui", "Rui Exemplo", "rui@example.com"]].map(([name, full, mail]) => ({ name, items: [["Name", full], ["Birthday", "01/01/1990"], ["Phone", "+000 000 000 000"], ["Email", mail], ["Address", "Rua do Exemplo 1\nLisboa"], ["Company", "Exemplo Lda"], ["Website", "www.example.com"], ["Blog", "blog.example.com"]].map(([label, value]) => ({ label, value })) })) }),
     stash_save: async () => ({}),
+    account_state: async () => null,
     pdf_sample: async () => ({ ...demoPdf(), name: "Sample form.pdf", sample: true }),
     pdf_restore: async () => null,
     copy_text: async () => null,
