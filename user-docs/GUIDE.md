@@ -1,10 +1,10 @@
 # Digimo Toolbox: team guide
 
-Digimo Toolbox is one small app with six tools for everyday office work. It runs on Windows and on Mac. This guide says what each tool is for, who it helps and how to use it.
+Digimo Toolbox is one small app with seven tools for everyday office work. It runs on Windows and on Mac. This guide says what each tool is for, who it helps and how to use it.
 
-Written for version 1.1.9. Made by **Kazi Fahim** at Digimo: [GitHub](https://github.com/Digimo2020), [LinkedIn](https://www.linkedin.com/in/fahimdigital).
+Written for version 1.1.10. Made by **Kazi Fahim** at Digimo: [GitHub](https://github.com/Digimo2020), [LinkedIn](https://www.linkedin.com/in/fahimdigital).
 
-## The six tools
+## The seven tools
 
 | Tool | Use it to | Helpful for |
 |---|---|---|
@@ -14,6 +14,7 @@ Written for version 1.1.9. Made by **Kazi Fahim** at Digimo: [GitHub](https://gi
 | [**Morph**](#morph-change-pictures) | Crop, resize or convert pictures, one or a whole folder | Websites, shops, social media |
 | [**Folio**](#folio-work-on-a-pdf) | Fill in, write in, sign, split or shrink a PDF | Office, sales, accounts |
 | [**Stash**](#stash-keep-details-for-forms) | Keep details that you type in forms again and again | Anyone who fills in forms for several people or companies |
+| [**Depot**](#depot-keep-your-media-together) | Keep pictures, videos and sound in one place | Marketing, social media |
 
 ## Install the app
 
@@ -32,7 +33,7 @@ To update, quit the old version from the Digimo icon, then do the same steps aga
 - **Tabs** at the top open the tools.
 - **Nine dots** at the top right list all the tools.
 - **Circle** at the top right switches between light, dark and the system theme.
-- **Digimo icon:** next to the clock on Windows, in the top bar on a Mac. Its menu takes a picture of the screen, picks a color, opens any tool and quits the app.
+- **Digimo icon:** next to the clock on Windows, in the top bar on a Mac. Its menu takes a picture of the screen, picks a color, opens any tool, shows who makes the app and quits it.
 - **Closing the window only hides it.** The app keeps running. To stop it, choose **Quit** in the menu of the Digimo icon.
 
 ## Shift: copy or move files
@@ -123,6 +124,17 @@ New to Folio? Click **Sample** for a practice form.
 3. In Folio, open a form and choose the profile. The boxes with matching names fill in, in English or Portuguese.
 
 **Do not keep passwords or card numbers in Stash.** The details are in a normal, unprotected file on your computer. Ask people before you save their details.
+
+## Depot: keep your media together
+
+1. Drop pictures, videos, sound or a whole folder on the window, or click **Add**.
+2. Click **Pictures**, **Videos** or **Audio** to see one kind.
+3. Click a file to open it.
+
+- Depot keeps **copies** in **Pictures → Digimo Toolbox Media**. The originals stay where they are.
+- The same file is not added twice.
+- To remove a file, click **Folder** and delete it there.
+- Depot is on your computer only. It is not a backup and it is not shared with the team.
 
 ## Your data
 

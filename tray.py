@@ -7,6 +7,7 @@ Also here: closing the window only hides it to the tray, the app starts with Win
 (current user's Run list), and only one copy runs at a time.
 """
 import sys
+import webbrowser
 
 import tools
 
@@ -247,13 +248,20 @@ class Tray:
             item("Capture folder", self.on_folder, "\uE8B7")
         if self.on_capture or self.on_folder:
             menu.Items.Add(ToolStripSeparator())
+        def heading(text):
+            it = ToolStripLabel(text)
+            it.Enabled = False
+            menu.Items.Add(it)
+
         if self.on_tool:
-            heading = ToolStripLabel("Apps")
-            heading.Enabled = False
-            menu.Items.Add(heading)
+            heading("Apps")
             for id_, name, what, _, symbol in tools.TOOLS:
                 item(name, lambda id_=id_: self.open_tool(id_), symbol, tip=what)
             menu.Items.Add(ToolStripSeparator())
+        heading(tools.MAKER)
+        for name, address, _, symbol in tools.LINKS:
+            item(name, lambda address=address: webbrowser.open(address), symbol, tip=address)
+        menu.Items.Add(ToolStripSeparator())
         item(self.title, self.open_window, "\uE80F")
         item("Quit", self.quit, "\uE7E8")
         ni.ContextMenuStrip = menu

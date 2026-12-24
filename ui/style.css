@@ -107,10 +107,12 @@ body[data-tool="capture"] .view-capture,
 body[data-tool="color"] .view-color,
 body[data-tool="image"] .view-image,
 body[data-tool="pdf"] .view-pdf { display: grid; overflow: hidden; }
+body[data-tool="media"] .view-media,
 body[data-tool="stash"] .view-stash { display: flex; flex-direction: column; gap: var(--s2); }
 
 /* Everything above the action bar keeps a readable width when the window is made large. */
-.view-setup > *, .view-run > *, .view-done > *, .view-stash > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
+.view-setup > *, .view-run > *, .view-done > *, .view-stash > *, .view-media > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
+.view > .sr-only { width: 1px; }
 
 /* The action bar: always at the bottom of the window, main action on the right. */
 .view > .foot {
@@ -629,9 +631,18 @@ body[data-imgmode="folder"] #batchStage { display: grid; }
 .stash-list input:focus, .stash-list textarea:focus { border-color: var(--accent); outline: none; background: var(--surface); }
 .stash-safe { margin-right: auto; color: var(--muted); font-size: var(--t-s); }
 
+/* Media library */
+.media-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.media-bar .seg button { min-width: 64px; }
+.media-bar .muted { font-size: var(--t-s); font-variant-numeric: tabular-nums; }
+.view-media > .media-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0; }
+.media-card.drop-on { border-color: var(--accent); background: var(--accent-soft); }
+.view-media .pic-img { display: grid; place-items: center; }
+.view-media .pic-img svg { width: 28px; height: 28px; color: var(--muted); }
+
 /* ---------- Less room ---------- */
 /* Tab names go first: the open tab keeps its name, the others keep icon and tooltip. */
-@container main (max-width: 600px) {
+@container main (max-width: 680px) {
   .tab[aria-selected="false"] span { display: none; }
 }
 /* Then the two columns become one that scrolls. */

@@ -253,10 +253,10 @@ def thumbnail(path, width=320):
     except OSError:
         return None
     if key not in _thumbs:
-        from PIL import Image
+        from PIL import Image, ImageOps
         try:
             with Image.open(path) as im:
-                im = im.convert("RGB")
+                im = ImageOps.exif_transpose(im).convert("RGB")      # phone photos: turn them upright
                 im.thumbnail((width, width * 2))
                 buf = io.BytesIO()
                 im.save(buf, "JPEG", quality=82)
