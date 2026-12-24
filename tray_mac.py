@@ -18,6 +18,8 @@ import objc
 import Quartz
 from PyObjCTools import AppHelper
 
+import tools
+
 ICON_HEIGHT = 18                 # points; the usual size in the menu bar
 AGENT_ID = "com.digimo.toolbox.login"
 
@@ -95,13 +97,15 @@ class _MenuTarget(AppKit.NSObject):
 
 
 class Tray:
-    def __init__(self, window, icon_path, title="Digimo Toolbox", on_capture=None, on_folder=None, on_color=None):
+    def __init__(self, window, icon_path, title="Digimo Toolbox", on_capture=None, on_folder=None, on_color=None,
+                 on_tool=None):
         self.window = window
         self.icon_path = icon_path
         self.title = title
         self.on_capture = on_capture        # on_capture(kind, window_was_open), kind = "full"/"area"
         self.on_folder = on_folder
         self.on_color = on_color            # on_color(window_was_open)
+        self.on_tool = on_tool              # on_tool(id): show that tool in the window
         self.item = None
         self.last_item = None
         self.last_path = None
@@ -147,28 +151,41 @@ class Tray:
         menu = AppKit.NSMenu.alloc().init()
         menu.setAutoenablesItems_(False)
 
-        def item(text, action):
+        def item(text, action, symbol, tip=None):
             it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(text, b"run:", "")
             it.setTarget_(self.target)
             it.setTag_(len(self.target.actions))
             self.target.actions.append(action)
+            it.setImage_(AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+            it.setToolTip_(tip)
             menu.addItem_(it)
             return it
 
         def line():
             menu.addItem_(AppKit.NSMenuItem.separatorItem())
 
-        item("Full screen", lambda: self.capture("full"))
-        item("Select area", lambda: self.capture("area"))
-        item("Pick a color", self.pick_color)
+        def heading(text):
+            if hasattr(AppKit.NSMenuItem, "sectionHeaderWithTitle_"):        # macOS 14 and later
+                menu.addItem_(AppKit.NSMenuItem.sectionHeaderWithTitle_(text))
+            else:
+                it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(text, None, "")
+                it.setEnabled_(False)
+                menu.addItem_(it)
+
+        item("Full screen", lambda: self.capture("full"), "display")
+        item("Select area", lambda: self.capture("area"), "crop")
+        item("Pick color", self.pick_color, "eyedropper")
         line()
-        self.last_item = item("Open last picture", self._open_last)
+        self.last_item = item("Last picture", self._open_last, "clock")
         self.last_item.setEnabled_(False)
-        item("Open capture folder", self.on_folder)
+        item("Capture folder", self.on_folder, "folder")
         line()
-        item("Open " + self.title, self.open_window)
+        heading("Apps")
+        for id_, name, what, symbol, _ in tools.TOOLS:
+            item(name, lambda id_=id_: self.open_tool(id_), symbol, what)
         line()
-        item("Quit " + self.title, self.quit)
+        item(self.title, self.open_window, "macwindow")
+        item("Quit", self.quit, "power")
 
         bar = AppKit.NSStatusBar.systemStatusBar()
         self.item = bar.statusItemWithLength_(AppKit.NSVariableStatusItemLength)
@@ -195,6 +212,11 @@ class Tray:
         if self.window.native.isMiniaturized():
             self.window.native.deminiaturize_(None)
         self.window.show()
+
+    def open_tool(self, tool):
+        self.open_window()
+        # on a worker thread: the window answers on this one, so waiting here would freeze both
+        threading.Thread(target=self.on_tool, args=(tool,), daemon=True).start()
 
     def quit(self):
         AppKit.NSApplication.sharedApplication().terminate_(None)

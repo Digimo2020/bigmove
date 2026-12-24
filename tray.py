@@ -8,6 +8,8 @@ Also here: closing the window only hides it to the tray, the app starts with Win
 """
 import sys
 
+import tools
+
 
 def supported():
     return sys.platform == "win32"
@@ -159,16 +161,38 @@ def already_running(title):
     return True
 
 
+def symbol_image(char, size=32):
+    """A small menu icon, drawn from the symbol font that comes with Windows 10 and 11.
+    None when that font is missing: the menu then simply has no icons."""
+    from System.Drawing import (Bitmap, Color, Font, FontStyle, Graphics, GraphicsUnit,
+                                RectangleF, SolidBrush, StringAlignment, StringFormat)
+    from System.Drawing.Text import TextRenderingHint
+    font = Font("Segoe MDL2 Assets", float(size * 0.8), FontStyle.Regular, GraphicsUnit.Pixel)
+    if font.Name != "Segoe MDL2 Assets":
+        return None
+    bmp = Bitmap(size, size)
+    g = Graphics.FromImage(bmp)
+    g.TextRenderingHint = TextRenderingHint.AntiAlias
+    middle = StringFormat()
+    middle.Alignment = middle.LineAlignment = StringAlignment.Center
+    ink = SolidBrush(Color.FromArgb(255, 60, 66, 76))
+    g.DrawString(char, font, ink, RectangleF(0.0, 0.0, float(size), float(size)), middle)
+    for o in (ink, middle, g, font):
+        o.Dispose()
+    return bmp
+
+
 class Tray:
     """Double-click the icon: picture of the whole screen (saved and copied).
-    Right-click: menu with Full screen, Select area, the capture folder, open, quit."""
+    Right-click: menu with the screen tools, the capture folder, every app, open, quit."""
 
     def __init__(self, window, icon_path, title="Digimo Toolbox", window_icon_path=None,
-                 show_window=False, on_capture=None, on_folder=None, on_color=None):
+                 show_window=False, on_capture=None, on_folder=None, on_color=None, on_tool=None):
         self.window = window
         self.on_capture = on_capture        # on_capture(kind, window_was_open), kind = "full"/"area"
         self.on_folder = on_folder
         self.on_color = on_color            # on_color(window_was_open)
+        self.on_tool = on_tool              # on_tool(id): show that tool in the window
         self.last_path = None
         self.show_window = show_window      # the window starts hidden; show it once ready
         self.icon_path = icon_path
@@ -193,7 +217,7 @@ class Tray:
     def _create(self):
         from System.Drawing import Icon
         from System.Windows.Forms import (ContextMenuStrip, NotifyIcon, SystemInformation,
-                                          ToolStripMenuItem, ToolStripSeparator)
+                                          ToolStripLabel, ToolStripMenuItem, ToolStripSeparator)
 
         ni = NotifyIcon()
         ni.Icon = Icon(self.icon_path, SystemInformation.SmallIconSize)   # 16, 20 or 24 px by display scale
@@ -204,8 +228,10 @@ class Tray:
         from System.Drawing import Font, FontStyle
         menu = ContextMenuStrip()
 
-        def item(text, action, bold=False):
+        def item(text, action, symbol, bold=False, tip=None):
             it = ToolStripMenuItem(text)
+            it.Image = symbol_image(symbol)
+            it.ToolTipText = tip
             it.Click += lambda s, e: action()
             if bold:
                 it.Font = Font(it.Font, FontStyle.Bold)    # the double-click action
@@ -213,17 +239,23 @@ class Tray:
             return it
 
         if self.on_capture:
-            item("Full screen  (double-click)", lambda: self.capture("full"), bold=True)
-            item("Select area", lambda: self.capture("area"))
+            item("Full screen", lambda: self.capture("full"), "\uE740", bold=True)
+            item("Select area", lambda: self.capture("area"), "\uE7A8")
             if self.on_color:
-                item("Pick a color", self.pick_color)
+                item("Pick color", self.pick_color, "\uEF3C")
         if self.on_folder:
-            item("Open capture folder", self.on_folder)
+            item("Capture folder", self.on_folder, "\uE8B7")
         if self.on_capture or self.on_folder:
             menu.Items.Add(ToolStripSeparator())
-        item("Open Digimo Toolbox", self.open_window)
-        menu.Items.Add(ToolStripSeparator())
-        item("Quit", self.quit)
+        if self.on_tool:
+            heading = ToolStripLabel("Apps")
+            heading.Enabled = False
+            menu.Items.Add(heading)
+            for id_, name, what, _, symbol in tools.TOOLS:
+                item(name, lambda id_=id_: self.open_tool(id_), symbol, tip=what)
+            menu.Items.Add(ToolStripSeparator())
+        item(self.title, self.open_window, "\uE80F")
+        item("Quit", self.quit, "\uE7E8")
         ni.ContextMenuStrip = menu
 
         ni.Visible = True
@@ -243,6 +275,12 @@ class Tray:
             set_window_taskbar_icon(int(form.Handle.ToInt64()), self.window_icon_path)
         if self.show_window:
             self.open_window()
+
+    def open_tool(self, tool):
+        import threading
+        self.open_window()
+        # on a worker thread: the window answers on this one, so waiting here would freeze both
+        threading.Thread(target=self.on_tool, args=(tool,), daemon=True).start()
 
     def _check_shown(self):
         import ctypes

@@ -16,13 +16,14 @@ import engine
 import imagebatch
 import imagetool
 import jobqueue
+import pdftool
 import settings
 import tray
 
 if sys.platform == "darwin":
     import tray_mac
 
-VERSION = "1.1.5"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.6"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -44,6 +45,8 @@ class Api:
         self._img_path = None                # its file, or None when it came from the clipboard
         self._img_stem = "picture"
         self.batch = imagebatch.Batch()      # the folder convert of the Image tool
+        self._pdf = None                     # the PDF that is open in the PDF tool
+        self._stamps = {}                    # its signatures and logos: id -> Pillow picture
 
     def _dialog(self, kind):
         result = self._window.create_file_dialog(kind)
@@ -193,7 +196,7 @@ class Api:
             return
         if t:
             if not r.get("path"):
-                t.notify("Screen capture failed", r.get("error") or "Unknown problem", error=True)
+                t.notify("Snap failed", r.get("error") or "Unknown problem", error=True)
             else:
                 name = os.path.basename(r["path"])
                 t.notify("Picture saved" + (" and copied" if r.get("copied") else ""),
@@ -299,7 +302,7 @@ class Api:
         t = self._tray
         if d.get("error"):
             if t:
-                t.notify("Color picker failed", d["error"], error=True)
+                t.notify("Hue failed", d["error"], error=True)
             return
         if t:
             t.notify("Color " + d["hex"] + (" copied" if d["copied"] else ""),
@@ -527,6 +530,87 @@ class Api:
             return
         self._open(folder)
 
+    # ---------- PDF tool ----------
+    def pdf_open(self, path):
+        """Open a PDF from a file (a button, or a drop on the window)."""
+        try:
+            if not path or not os.path.isfile(path) or not path.lower().endswith(".pdf"):
+                return {"error": "That is not a PDF."}
+            pdf = pdftool.Pdf(path)
+        except ValueError as e:
+            return {"error": str(e)}
+        except Exception:
+            return {"error": "This PDF is damaged and cannot be opened."}
+        old, self._pdf, self._stamps = self._pdf, pdf, {}
+        if old:
+            old.close()
+        return {"name": os.path.basename(path), "path": path, "signed": pdf.signed,
+                "bytes_text": imagetool.human_size(len(pdf.data)),
+                "pages": [{"w": w, "h": h} for w, h in pdf.sizes]}
+
+    def pdf_open_dialog(self):
+        result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("PDF (*.pdf)",))
+        if not result:
+            return None
+        return self.pdf_open(result[0] if isinstance(result, (list, tuple)) else result)
+
+    def pdf_page(self, index, width):
+        """One page as a picture for the window, or None."""
+        try:
+            return self._pdf.draw(int(index), max(40, min(2400, int(width))))
+        except Exception:
+            return None
+
+    def _pdf_stamp(self, img):
+        key = "s%d" % (len(self._stamps) + 1)
+        self._stamps[key] = img
+        return {"id": key, "ratio": img.width / img.height, "preview": imagetool.preview(img, 800)}
+
+    def pdf_logo(self):
+        """Choose a logo, or a picture of a signature."""
+        types = ("Pictures (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff)", "All files (*.*)")
+        result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=types)
+        if not result:
+            return None
+        try:
+            return self._pdf_stamp(imagetool.load(result[0] if isinstance(result, (list, tuple)) else result)[0])
+        except Exception:
+            return {"error": "That picture cannot be opened. Try a PNG or JPG."}
+
+    def pdf_sign(self, url):
+        """The signature that was drawn in the window."""
+        try:
+            return self._pdf_stamp(pdftool.picture_from_url(url))
+        except Exception as e:
+            return {"error": str(e)}
+
+    def pdf_save(self, opts):
+        """Save as NEW files next to the original. what: "save" (one PDF), "extract" (only the
+        given pages) or "split" (every page its own PDF, in a new folder)."""
+        try:
+            pdf, what = self._pdf, opts.get("what") or "save"
+            if pdf is None:
+                return {"error": "Open a PDF first."}
+            pages, level = opts.get("pages"), opts.get("level")
+            stamps = [dict(s, image=self._stamps[s["id"]]) for s in opts.get("stamps") or []]
+            data = pdf.build(pages, stamps, level)
+            untouched = what == "save" and not stamps and len(pages) == len(pdf.sizes)
+            if untouched and len(data) >= len(pdf.data):
+                return {"same": True}
+            folder = os.path.dirname(pdf.path)
+            if not os.access(folder, os.W_OK):
+                folder = os.path.join(capture.pictures_folder(), "Digimo Toolbox PDF")
+                os.makedirs(folder, exist_ok=True)
+            if what == "split":
+                path, count = pdftool.split(data, folder, pdf.stem)
+            else:
+                suffix = "-extract" if what == "extract" else "-edited"
+                path, count = imagetool.write_new(data, folder, pdf.stem + suffix, ".pdf"), len(pages)
+            return {"path": path, "name": os.path.basename(path), "count": count,
+                    "before_text": imagetool.human_size(len(pdf.data)), "after_text": imagetool.human_size(len(data))}
+        except Exception as e:
+            return {"error": "Could not save: %s" % e}
+
     def set_capture_notes(self, on):
         settings.save({"capture_notes": bool(on)})
         return bool(on)
@@ -547,6 +631,10 @@ class Api:
         except OSError:
             pass
         return on
+
+    def show_tool(self, tool):
+        """The menu bar or tray menu: go to one tool."""
+        self._window.evaluate_js("window.bmOpenTool && window.bmOpenTool(%s)" % json.dumps(tool))
 
     def dropped(self, paths):
         """Files or folders were dragged onto the window: tell the page what they are."""
@@ -606,6 +694,13 @@ def selftest():
             assert runner.status()["ok"] == 1, "folder convert failed"
             with Image.open(os.path.join(made["out_folder"], "one.webp")) as back:
                 assert back.size == (40, 20), "folder convert did not keep the ratio"
+            sheet = os.path.join(t, "sheet.pdf")       # PDF tool: draw, stamp, compress, save
+            pic.save(sheet, "PDF")
+            pdf = pdftool.Pdf(sheet)
+            assert pdf.draw(0, 60).startswith("data:image/jpeg"), "PDF page was not drawn"
+            made = pdf.build(stamps=[{"image": pic, "page": None, "x": 0, "y": 0, "w": .5}], level="strong")
+            pdf.close()
+            assert made.startswith(b"%PDF"), "PDF was not written"
             assert "capture_folder" in settings.DEFAULTS, "settings are not packed"
             src, dst = os.path.join(t, "a", "Box"), os.path.join(t, "b")
             os.makedirs(os.path.join(src, "sub"))
@@ -679,13 +774,15 @@ def main():
     if tray.supported():
         app_tray = tray.Tray(api._window, resource("brand", "tray-icon.ico"), window_icon_path=icon,
                              show_window=not in_tray, on_capture=api.capture_from_tray,
-                             on_folder=api.capture_open_folder, on_color=api.color_from_tray)
+                             on_folder=api.capture_open_folder, on_color=api.color_from_tray,
+                             on_tool=api.show_tool)
         api._tray = app_tray
         api._window.events.shown += app_tray.start
         api._window.events.closed += app_tray.remove
     elif on_mac:
         api._tray = tray_mac.Tray(api._window, resource("brand", "tray-icon.ico"), on_capture=api.capture_from_tray,
-                                  on_folder=api.capture_open_folder, on_color=api.color_from_tray)
+                                  on_folder=api.capture_open_folder, on_color=api.color_from_tray,
+                             on_tool=api.show_tool)
         api._window.events.shown += api._tray.start
     webview.start(debug="--debug" in sys.argv, icon=icon if tray.supported() else None)
 

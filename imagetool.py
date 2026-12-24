@@ -161,15 +161,13 @@ def stamp_name(when=None):
     return "Pasted image " + (when or datetime.now()).strftime("%Y-%m-%d %H-%M-%S")
 
 
-def save_new(data, folder, stem, fmt):
-    """Write the bytes as a NEW file called "<stem>-edited.<ext>", or "... (2)" and so on if
-    that name is taken. The file is created exclusively, so nothing can be overwritten."""
-    ext = FORMATS[fmt][1]
+def write_new(data, folder, stem, ext):
+    """Write the bytes as a NEW file called "<stem><ext>", or "<stem> (2)<ext>" and so on if that
+    name is taken. The file is created exclusively, so nothing can be overwritten."""
     os.makedirs(folder, exist_ok=True)
     n = 1
     while True:
-        name = "%s-edited%s%s" % (stem, "" if n == 1 else " (%d)" % n, ext)
-        path = os.path.join(folder, name)
+        path = os.path.join(folder, "%s%s%s" % (stem, "" if n == 1 else " (%d)" % n, ext))
         try:
             with open(path, "xb") as f:
                 f.write(data)
@@ -178,6 +176,11 @@ def save_new(data, folder, stem, fmt):
             n += 1
             if n > 999:
                 raise OSError("Too many files with the same name.")
+
+
+def save_new(data, folder, stem, fmt):
+    """Save an edited picture as "<stem>-edited.<ext>", never over another file."""
+    return write_new(data, folder, stem + "-edited", FORMATS[fmt][1])
 
 
 def human_size(n):

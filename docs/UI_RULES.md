@@ -16,7 +16,7 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 
 1. The toolbar holds the tabs. The open tab names the screen, so a screen has no big title.
 2. Settings are rows: label on the left, control on the right. Related rows share one box with thin lines between them.
-3. Copy & Move has one action bar at the bottom. It never scrolls away, and the main button is on the right.
+3. Shift has one action bar at the bottom. It never scrolls away, and the main button is on the right.
 4. The other tools have controls on the left (264 px) and the result on the right.
 5. One filled button per step. Everything else is outlined.
 6. The Activity panel is closed until it is opened, or until something goes wrong.
@@ -30,7 +30,10 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 
 ## Words
 
-- Short and plain. Explain a choice in one line, next to the choice.
+- The apps are called Shift, Snap, Hue, Morph and Folio. Change a name in both `tools.py` and `ui/app.js`.
+- Tabs, buttons, headings and switches are one word. The menu of the Digimo icon may use two.
+- When one word is not enough, the full explanation goes in the tooltip (`title`).
+- Messages about safety, errors and what happens to a file stay full sentences. Never shorten those until they are unclear.
 - Do not name keys that differ between Windows and Mac. Write "Ready to paste."
 
 ## Before a release

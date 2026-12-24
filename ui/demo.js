@@ -47,6 +47,12 @@ window.BigMoveDemo = function () {
     image_save: async (o) => ({ path: "C:/Users/me/Pictures/holiday-edited." + o.format, name: "holiday-edited." + o.format, width: 1000, height: 667, bytes_text: "212 KB", next_to_original: true }),
     image_copy: async () => ({ ok: true, width: 1000, height: 667 }),
     image_reveal: async () => {},
+    pdf_open_dialog: async () => demoPdf(),
+    pdf_open: async () => demoPdf(),
+    pdf_page: async (i, w) => demoPdfPage(i),
+    pdf_logo: async () => ({ id: "s" + Date.now(), ratio: 3, preview: "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='100'><rect width='300' height='100' rx='16' fill='#097b6d'/><circle cx='50' cy='50' r='24' fill='#fff'/><rect x='92' y='38' width='170' height='24' rx='12' fill='#fff'/></svg>") }),
+    pdf_sign: async (url) => ({ id: "s" + Date.now(), ratio: 960 / 360, preview: url }),
+    pdf_save: async (o) => { await new Promise((r) => setTimeout(r, 300)); return { path: "C:/Users/me/Documents/offer-edited.pdf", name: o.what === "split" ? "offer-pages" : o.what === "extract" ? "offer-extract.pdf" : "offer-edited.pdf", count: o.pages.length, before_text: "18.4 MB", after_text: "3.1 MB" }; },
     batch_pick: async (sub) => demoFolder(sub),
     batch_folder: async (path, sub) => demoFolder(sub),
     batch_start: async (folder, o) => {
@@ -148,6 +154,15 @@ function demoPicture(pasted) {
   return { name: pasted ? "Pasted image 2026-12-22 15-04-11" : "holiday.jpg", width: 4000, height: 2667, format: pasted ? "PNG" : "JPEG", bytes: 3355443, bytes_text: "3.2 MB", has_alpha: false, path: pasted ? null : "C:/Users/me/Pictures/holiday.jpg", pasted: !!pasted, preview: "data:image/svg+xml," + encodeURIComponent(svg) };
 }
 
+function demoPdf() {
+  return { name: "offer.pdf", path: "C:/Users/me/Documents/offer.pdf", signed: false, bytes_text: "18.4 MB", pages: Array.from({ length: 12 }, (_, i) => i === 3 ? { w: 842, h: 595 } : { w: 595, h: 842 }) };
+}
+function demoPdfPage(i) {
+  const [w, h] = i === 3 ? [842, 595] : [595, 842];
+  const lines = Array.from({ length: Math.floor((h - 380) / 26) }, (_, n) => `<rect x='60' y='${320 + n * 26}' width='${(w - 120) * (n % 5 === 4 ? .6 : 1)}' height='9' rx='4' fill='#d5dae1'/>`).join("");
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'><rect width='${w}' height='${h}' fill='#fff'/><rect x='60' y='90' width='240' height='22' rx='6' fill='#39424e'/><rect x='60' y='140' width='${w - 120}' height='150' rx='8' fill='hsl(${i * 47},35%,80%)'/>${lines}</svg>`);
+}
+
 /* Screenshot helper: index.html?demo&shot=setup|run|done&theme=light|dark sets the scene by itself. */
 window.addEventListener("load", () => {
   const q = new URLSearchParams(location.search), shot = q.get("shot");
@@ -180,6 +195,15 @@ window.addEventListener("load", () => {
       if (step === "run") { window.__batch.freeze = 71; await wait(600); return; }
       if (step === "done") { window.__batch.freeze = 148; await wait(700); return; }
       if (step === "stopped") { window.__batch.freeze = 83; await wait(500); $("bCancel").click(); await wait(800); return; }
+      return;
+    }
+    if (shot === "pdf") {
+      const $ = (id) => document.getElementById(id);
+      await wait(300);
+      if (q.get("open")) { $("pdfOpen").click(); await wait(500); }
+      if (q.get("logo")) { $("pdfLogo").click(); await wait(200); }
+      if (q.get("tick")) q.get("tick").split(",").forEach((n) => document.querySelector(`.thumb[data-i="${n}"] input`).click());
+      if (q.get("press")) for (const id of q.get("press").split(",")) { $(id).click(); await wait(400); }
       return;
     }
     if (shot === "image") {

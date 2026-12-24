@@ -1,7 +1,7 @@
 """The "Select area" screen on Windows: the frozen screen picture fills every monitor,
 darkened. Drag a box with the mouse; the box shows at full brightness with its size.
 
-With notes on (the default) letting go opens a small floating toolbar: dot, line, arrow,
+With notes on (the default) letting go opens a small floating toolbar: move, dot, line, arrow,
 box, circle and a text note, a few colours, undo, cancel and done. The icons are small and
 grow smoothly when the mouse is over them. Enter or the check mark saves the picture with
 the notes on it. With notes off, letting go takes the picture straight away.
@@ -224,6 +224,8 @@ class AreaSelector:
         self.stage = "select"       # "select" while dragging the box, "edit" while adding notes
         self.painter = None
         self.shapes = []
+        self.history = []           # the notes before each change, for Undo
+        self.moving = None          # (index, note as it was, where the mouse went down)
         self.drawing = None
         self.text = None
         self.text_active = False
@@ -466,7 +468,14 @@ class AreaSelector:
             g.DrawLine(pen, float(a[0]), float(a[1]), float(b[0]), float(b[1]))
 
         i = it["id"]
-        if i == "dot":
+        if i == "move":                                     # a cross with four arrow heads
+            line(P(-8, 0), P(8, 0))
+            line(P(0, -8), P(0, 8))
+            for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                tip = P(8 * sx, 8 * sy)
+                line(tip, P(5 * sx + 3 * sy, 5 * sy + 3 * sx))
+                line(tip, P(5 * sx - 3 * sy, 5 * sy - 3 * sx))
+        elif i == "dot":
             g.FillEllipse(fill, float(cx - 5 * u), float(cy - 5 * u), 10.0 * u, 10.0 * u)
         elif i == "line":
             line(P(-7, 7), P(7, -7))
@@ -543,11 +552,32 @@ class AreaSelector:
 
     def edit_cursor(self, x, y):
         if self.tool and self.inside_box(x, y) and self.hit(x, y) is None and not (self.tb.Contains(x, y)):
-            want = Cursors.IBeam if self.tool == "text" else Cursors.Cross
+            if self.tool == "move":
+                want = Cursors.SizeAll if self.moving or self.note_at(x, y) is not None else Cursors.Default
+            else:
+                want = Cursors.IBeam if self.tool == "text" else Cursors.Cross
         else:
             want = Cursors.Default
         if self.form.Cursor != want:
             self.form.Cursor = want
+
+    def note_at(self, x, y):
+        """The number of the topmost note under the mouse, or None."""
+        for i in range(len(self.shapes) - 1, -1, -1):
+            s, bubble = self.shapes[i], None
+            if s["kind"] == "text":
+                g = self.form.CreateGraphics()
+                try:
+                    tw, th = self.painter.measure(g, s["text"])
+                finally:
+                    g.Dispose()
+                bubble = annotate.callout_layout(s["p0"], max(tw, 8.0), th, self.box)["rect"]
+            if annotate.hit_shape(s, (x, y), bubble):
+                return i
+        return None
+
+    def remember(self):
+        self.history.append(list(self.shapes))
 
     def edit_mouse_down(self, e):
         if e.Button == MouseButtons.Right:
@@ -567,12 +597,17 @@ class AreaSelector:
             return
         p = annotate.clamp_point((e.X, e.Y), self.box)
         kind = self.tool
-        if kind == "text":
+        if kind == "move":
+            i = self.note_at(e.X, e.Y)
+            if i is not None:
+                self.moving = (i, self.shapes[i], (e.X, e.Y))
+        elif kind == "text":
             self.text = {"kind": "text", "color": self.color, "p0": p, "text": ""}
             self.text_active, self.caret_on = True, True
             self._inv_box()
         elif kind == "dot":
             s = {"kind": "dot", "color": self.color, "p0": p}
+            self.remember()
             self.shapes.append(s)
             self._inv_shapes(s)
         else:
@@ -582,7 +617,14 @@ class AreaSelector:
         i = self.hit(e.X, e.Y)
         if i != self.hover:
             self.hover = i
-        if self.drawing:
+        if self.moving:
+            i, before, start = self.moving
+            if self.shapes[i] is before:
+                self.remember()                         # one Undo step for the whole drag
+            old = self.shapes[i]
+            self.shapes[i] = annotate.move_shape(before, e.X - start[0], e.Y - start[1], self.box)
+            self._inv_shapes(old, self.shapes[i])
+        elif self.drawing:
             old = dict(self.drawing)
             p = annotate.clamp_point((e.X, e.Y), self.box)
             if self.shift_down():
@@ -594,6 +636,7 @@ class AreaSelector:
     def edit_mouse_up(self, e):
         if e.Button != MouseButtons.Left:
             return
+        self.moving = None
         if self.pressed is not None:
             i, self.pressed = self.pressed, None
             if self.hit(e.X, e.Y) == i:
@@ -602,6 +645,7 @@ class AreaSelector:
         if self.drawing:
             d, self.drawing = self.drawing, None
             if annotate.long_enough(d["kind"], d["p0"], d["p1"]):
+                self.remember()
                 self.shapes.append(d)
             self._inv_shapes(d)
 
@@ -630,6 +674,7 @@ class AreaSelector:
         txt = self.text["text"].strip()
         if txt:
             s = dict(self.text, text=txt, p1=self.text["p0"])
+            self.remember()
             self.shapes.append(s)
         self.text, self.text_active = None, False
         self._inv_box()
@@ -641,8 +686,9 @@ class AreaSelector:
     def undo(self):
         if self.text_active:
             return
-        if self.shapes:
-            self._inv_shapes(self.shapes.pop())
+        if self.history and not self.moving:
+            self.shapes = self.history.pop()
+            self._inv_box()
 
     def finish(self):
         """Save and copy: the notes are drawn on a see-through picture the size of the box."""
