@@ -52,7 +52,16 @@ window.BigMoveDemo = function () {
     pdf_page: async (i, w) => demoPdfPage(i),
     pdf_logo: async () => ({ id: "s" + Date.now(), ratio: 3, preview: "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='100'><rect width='300' height='100' rx='16' fill='#097b6d'/><circle cx='50' cy='50' r='24' fill='#fff'/><rect x='92' y='38' width='170' height='24' rx='12' fill='#fff'/></svg>") }),
     pdf_sign: async (url) => ({ id: "s" + Date.now(), ratio: 960 / 360, preview: url }),
-    pdf_save: async (o) => { await new Promise((r) => setTimeout(r, 300)); return { path: "C:/Users/me/Documents/offer-edited.pdf", name: o.what === "split" ? "offer-pages" : o.what === "extract" ? "offer-extract.pdf" : "offer-edited.pdf", count: o.pages.length, before_text: "18.4 MB", after_text: "3.1 MB" }; },
+    pdf_save: async (o) => { await new Promise((r) => setTimeout(r, 300)); return { original: o.what === "save", path: "C:/Users/me/Documents/offer-edited.pdf", name: o.what === "split" ? "offer-pages" : o.what === "extract" ? "offer-extract.pdf" : "offer-edited.pdf", count: o.pages.length, before_text: "18.4 MB", after_text: "3.1 MB" }; },
+    pdf_fields: async (i) => i ? [] : DEMO_FORM.map(([name, kind, y], n) => ({ name, tip: "", kind, value: "", lines: false, max: 0, on: "/Yes",
+      box: kind === "check" ? [60 / 595, y / 842, 16 / 595, 16 / 842] : [200 / 595, y / 842, 335 / 595, 22 / 842] })),
+    pdf_line: async (i, x, y) => Math.abs(y - 100 / 842) < 0.03 ? { text: "Registration", x: 60 / 595, y: 108 / 842, size: 26, box: [60 / 595, 84 / 842, 145 / 595, 30 / 842], at: [0.2, 100 / 842], color: "#1f2937", font: "sans", bold: true, italic: false } : null,
+    pdf_take_out: async (spots) => { window.__noTitle = spots.length > 0; return null; },
+    stash_load: async () => window.__stash || (window.__stash = { current: 0, starters: ["Name", "Phone", "Email"], profiles: [["Personal", "Ana Exemplo", "ana@example.com"], ["Studio", "Exemplo Lda", "studio@example.com"], ["Rui", "Rui Exemplo", "rui@example.com"]].map(([name, full, mail]) => ({ name, items: [["Name", full], ["Birthday", "01/01/1990"], ["Phone", "+000 000 000 000"], ["Email", mail], ["Address", "Rua do Exemplo 1\nLisboa"], ["Company", "Exemplo Lda"], ["Website", "www.example.com"], ["Blog", "blog.example.com"]].map(([label, value]) => ({ label, value })) })) }),
+    stash_save: async () => ({}),
+    pdf_sample: async () => ({ ...demoPdf(), name: "Sample form.pdf", sample: true }),
+    pdf_restore: async () => null,
+    copy_text: async () => null,
     batch_pick: async (sub) => demoFolder(sub),
     batch_folder: async (path, sub) => demoFolder(sub),
     batch_start: async (folder, o) => {
@@ -155,9 +164,16 @@ function demoPicture(pasted) {
 }
 
 function demoPdf() {
-  return { name: "offer.pdf", path: "C:/Users/me/Documents/offer.pdf", signed: false, bytes_text: "18.4 MB", pages: Array.from({ length: 12 }, (_, i) => i === 3 ? { w: 842, h: 595 } : { w: 595, h: 842 }) };
+  return { name: "offer.pdf", path: "C:/Users/me/Documents/offer.pdf", signed: false, form: true, bytes_text: "18.4 MB", pages: Array.from({ length: 12 }, (_, i) => i === 3 ? { w: 842, h: 595 } : { w: 595, h: 842 }) };
 }
+const DEMO_FORM = [["Full name", "text", 150], ["Phone", "text", 186], ["Email", "text", 222], ["Address", "text", 258], ["Company", "text", 294], ["I agree", "check", 334]];
 function demoPdfPage(i) {
+  if (!i) {
+    const t = (x, y, text, more = "") => `<text x='${x}' y='${y}' font-family='Helvetica,Arial' font-size='12' fill='#1f2937' ${more}>${text}</text>`;
+    const rows = DEMO_FORM.map(([name, kind, y]) => t(kind === "check" ? 86 : 60, y + 14, kind === "check" ? "I agree to the terms" : name)).join("");
+    const body = ["Please fill in all boxes and sign at the bottom.", "The offer is valid for 30 days from the date of this form.", "Questions? Write to us and we will answer within two days."].map((l, n) => t(60, 420 + n * 24, l)).join("");
+    return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='595' height='842'><rect width='595' height='842' fill='#fff'/>${window.__noTitle ? "" : t(60, 108, "Registration", "style='font-size:26px;font-weight:bold'")}${rows}${body}</svg>`);
+  }
   const [w, h] = i === 3 ? [842, 595] : [595, 842];
   const lines = Array.from({ length: Math.floor((h - 380) / 26) }, (_, n) => `<rect x='60' y='${320 + n * 26}' width='${(w - 120) * (n % 5 === 4 ? .6 : 1)}' height='9' rx='4' fill='#d5dae1'/>`).join("");
   return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'><rect width='${w}' height='${h}' fill='#fff'/><rect x='60' y='90' width='240' height='22' rx='6' fill='#39424e'/><rect x='60' y='140' width='${w - 120}' height='150' rx='8' fill='hsl(${i * 47},35%,80%)'/>${lines}</svg>`);
@@ -203,6 +219,12 @@ window.addEventListener("load", () => {
       if (q.get("open")) { $("pdfOpen").click(); await wait(500); }
       if (q.get("logo")) { $("pdfLogo").click(); await wait(200); }
       if (q.get("tick")) q.get("tick").split(",").forEach((n) => document.querySelector(`.thumb[data-i="${n}"] input`).click());
+      if (q.get("fill")) { $("pdfFill").click(); await wait(300); }
+      const at = (x, y, type, el) => { const b = $("pdfPage").getBoundingClientRect(); el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: b.left + x * b.width, clientY: b.top + y * b.height })); };
+      if (q.get("zoom")) { $("pdfZoom").click(); await wait(200); }
+      if (q.get("mark")) { document.querySelector('[data-mode="mark"]').click(); at(.1, .512, "pointerdown", $("pdfPrev")); at(.72, .532, "pointermove", window); at(.72, .532, "pointerup", window); await wait(200); }
+      if (q.get("edit")) { document.querySelector('[data-mode="edit"]').click(); at(.2, .119, "pointerdown", $("pdfPrev")); await wait(500); }
+      if (q.get("text")) { document.querySelector('[data-mode="text"]').click(); at(.1, .62, "pointerdown", $("pdfPrev")); await wait(200); document.execCommand("insertText", false, q.get("text")); await wait(100); }
       if (q.get("press")) for (const id of q.get("press").split(",")) { $(id).click(); await wait(400); }
       return;
     }
@@ -217,7 +239,8 @@ window.addEventListener("load", () => {
       }
       return;
     }
-        if (shot === "capture" || shot === "color") { await wait(300); if (q.get("menu")) $("appsBtn").click(); return; }
+    if (shot === "stash") return;
+    if (shot === "capture" || shot === "color") { await wait(300); if (q.get("menu")) $("appsBtn").click(); return; }
     await wait(200); $("pickSrcFolder").click();
     await wait(200); $("pickDst").click();
     await wait(900);

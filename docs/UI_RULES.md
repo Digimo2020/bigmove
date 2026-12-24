@@ -18,6 +18,8 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 2. Settings are rows: label on the left, control on the right. Related rows share one box with thin lines between them.
 3. Shift has one action bar at the bottom. It never scrolls away, and the main button is on the right.
 4. The other tools have controls on the left (264 px) and the result on the right.
+   Stash is a plain list of rows under its profile buttons, because its details are the result.
+   In Folio, **Save** changes the original and **Export** makes a new file. Export is the filled button, because it cannot lose anything.
 5. One filled button per step. Everything else is outlined.
 6. The Activity panel is closed until it is opened, or until something goes wrong.
 
@@ -30,7 +32,7 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 
 ## Words
 
-- The apps are called Shift, Snap, Hue, Morph and Folio. Change a name in both `tools.py` and `ui/app.js`.
+- The apps are called Shift, Snap, Hue, Morph, Folio and Stash. Change a name in both `tools.py` and `ui/app.js`.
 - Tabs, buttons, headings and switches are one word. The menu of the Digimo icon may use two.
 - When one word is not enough, the full explanation goes in the tooltip (`title`).
 - Messages about safety, errors and what happens to a file stay full sentences. Never shorten those until they are unclear.

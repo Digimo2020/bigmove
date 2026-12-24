@@ -58,20 +58,31 @@ Each tool has its own tab. Since version 1.1.6 they have short names. The **apps
 | **Snap** | Take a picture of the screen |
 | **Hue** | Pick a color on the screen |
 | **Morph** | Crop, resize or convert pictures |
-| **Folio** | Make a PDF smaller, remove or separate pages, add a signature or logo |
+| **Folio** | Write in a PDF, fill in forms, highlight, sign, remove or separate pages, make it smaller |
+| **Stash** | Keep your name, phone, address and other details, ready to put in a PDF |
 
 - **Snap.** **Screen** takes everything, **Area** takes a box you drag. The picture is saved to a folder (default: `Pictures\Digimo Toolbox Captures`) and copied to the clipboard, and the newest pictures show in a gallery next to the controls. On Windows you can also add notes after you select an area: dots, lines, arrows, boxes, circles and text call-outs, in five colors. The **Move** button (first in the toolbar, version 1.1.6) lets you drag a note to another place. The original pixels are never changed.
 - **Hue.** Pick any color on screen with a magnifier. Shows HEX, RGB, HSL and more, the closest color name, matching colors, a contrast check, and saved and recent colors.
 - **Morph, Picture.** Open, drop or paste a picture, crop it (free or fixed shape), make it smaller by percent or pixels, and save it as PNG, JPG or WebP. Saving always makes a **new** file next to the original (`name-edited.jpg`); the original is never changed.
 - **Morph, Folder.** Pick a folder (or drop one), and every picture inside it, including subfolders and mixed types (PNG, JPG, WebP, BMP, GIF, TIFF), is converted to PNG, JPG or WebP. Choose **Original** size, or **Fit**: type a width and a height and each picture is fitted inside that box, always keeping its shape (nothing is stretched, cropped or padded, and small pictures can stay small). The results go into a new folder next to yours, `<name>-converted`; the originals are never changed and nothing is overwritten. A picture that cannot be read is listed and the rest carry on. You can stop at any time.
-- **Folio (version 1.1.6).** Open or drop a PDF.
-  - **Pages:** tick pages, then **Delete** them or **Extract** them into a new PDF. **Split** saves every page as its own PDF in a new folder. Without a tick, the page you see is used. **Undo** brings deleted pages back.
-  - **Stamp:** **Sign** opens a pad to draw your signature, **Logo** adds a picture. Drag it, or resize it at the corner. **Everywhere** puts it on every page.
+- **Folio (version 1.1.6, more in 1.1.7 and 1.1.8).** Open or drop a PDF, or click **Sample** for a practice form to try everything on. **Zoom** makes the page bigger, which is easier for typing.
+  - **Text:** click on the page and type. Choose a color and size, and drag the text by its handle.
+  - **Edit:** click a line of text that is already in the PDF to change or remove it. The old words are really taken out of the file, not covered. The new words use a standard font, so they can look a little different. A scanned page is a picture, so its text cannot be edited, and some PDFs are built in a way that cannot be changed safely: Folio then says so and leaves the text alone.
+  - **Mark:** click a line to highlight it, or drag over any part of the page. Yellow, green or pink.
+  - **Forms:** if the PDF has boxes to fill in, click them and type. Choose a profile and its details go into the empty boxes with a matching name (English and Portuguese). Choose another profile and those boxes change with it; what you typed yourself stays. **Fill** does it again, for example after you emptied a box. A detail that is too long for its box is cut, and Folio says so. Some official forms, such as the American W-9, give their boxes no readable names: click a box, then a detail. Always check them before you save. Some interactive forms made with Adobe LiveCycle do not show boxes; use **Text** there.
+  - **Stash:** choose a profile, then click a saved detail to put it in the box or text you are typing in, or on the page as new text.
+  - **Pages:** tick pages, then **Delete** them or **Extract** them into a new PDF. **Split** saves every page as its own PDF in a new folder. Without a tick, the page you see is used. **Undo** takes back the last thing you added, filled or deleted.
+  - **Sign** opens a pad to draw your signature, **Logo** adds a picture. Drag it, or resize it at the corner. **Everywhere** puts it on every page. That works for text and highlights too.
   - **Compress:** Off, Light, Medium or Strong. It makes the pictures inside smaller, so a PDF with only text hardly shrinks.
-  - **Save** always makes a new file (`name-edited.pdf`); the original is never changed.
+  - **Save** puts the changes in the original file. **Restore**, next to the message, brings the original back as it was when you opened it, until you open another PDF or close the app. Save refuses when another program changed the file in the meantime, or when the PDF has a certified digital signature.
+  - **Export** makes a new PDF. You choose the name and the folder, and the original is not changed.
   - Limits: PDFs with a password or editing protection are refused. The signature is a drawing, not a certified digital signature, and a PDF that already has a certified one loses it in the new copy.
 
-![Folio with a PDF open](docs/folio.png)
+![Folio with a form filled in, a highlight and a text](docs/folio.png)
+
+- **Stash (version 1.1.7, profiles in 1.1.8).** Your details, kept in profiles: one for yourself, one for a company, one for each person you fill in forms for. **Profile** adds one, and the buttons at the top switch between them. Each has rows with a label and its text. The common ones, from name and birthday to tax number and blog, are ready to fill in, and **Add** makes a row for anything else. Changes are saved by themselves. **Undo** brings a deleted row or profile back while its message shows. **Sample** opens the practice form and fills it with the profile you are looking at. The details stay on this computer in a normal, unencrypted file, so do not keep passwords or card numbers there. Details saved with 1.1.7 move into a profile called Main.
+
+![Stash with example details](docs/stash.png)
 
 **The Digimo icon** sits in the tray on Windows and in the menu bar on a Mac. Its menu has **Full screen**, **Select area**, **Pick color**, **Capture folder**, all the apps, **Digimo Toolbox** and **Quit**; on a Mac also **Last picture**. Closing the window hides it and the app keeps running.
 
@@ -153,6 +164,8 @@ An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does 
 | `engine.py` | All copying and moving. Plain Python, no window code. |
 | `bigmove.py` | Opens the window ([pywebview](https://pywebview.flowrl.com/)) and connects it to the engine. |
 | `pdftool.py` | Folio: draws pages with [pdfium](https://github.com/pypdfium2-team/pypdfium2), writes new files with [pypdf](https://github.com/py-pdf/pypdf). |
+| `stash.py` | Stash: the profiles with saved details, in `stash.json` next to the settings. |
+| `ui/sample-form.pdf` | The practice form. `tests/make_sample_form.py` makes it. |
 | `tools.py` | The names and icons of the apps, for the tray and menu bar. |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | The window: layout, look and animation. |
 | `ui/demo.js` | A fake transfer for previewing the design in a browser (`ui/index.html?demo`). The app never uses it; the screenshots above were taken with it. |

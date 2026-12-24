@@ -8,4 +8,5 @@ TOOLS = [
     ("color", "Hue", "Colors", "paintpalette", "\uE790"),
     ("image", "Morph", "Pictures", "photo", "\uE8B9"),
     ("pdf", "Folio", "PDF", "doc.text", "\uEA90"),
+    ("stash", "Stash", "Details", "person.text.rectangle", "\uE77B"),
 ]

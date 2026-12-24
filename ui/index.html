@@ -37,6 +37,12 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
   <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5M10.500 8v5M8 10.500h5"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7.500V5h14v2.500M12 5v14M9 19h6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19.500 8.500a2.100 2.100 0 0 0-3-3L5 17z"/><path d="m14.500 7.500 3 3"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="m9 11 6 6 5.500-6.500L15 5z"/><path d="m9 11-2.500 5 2 2L15 17M4 21h9"/></symbol>
+  <symbol id="i-grab" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16M9.500 6.500 12 4l2.500 2.500m-5 11L12 20l2.500-2.500m-8-8L4 12l2.500 2.500m11-5L20 12l-2.500 2.500"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.500"/><circle cx="8.500" cy="11" r="1.800"/><path d="M5.800 16c.6-1.600 4.800-1.600 5.400 0M14.500 10h3.500M14.500 14h3.500"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20c2.5-6 5-9.5 6.500-8.500S8 17 10 17s3-3.500 4.500-3.500S15 17 20 16.500"/><path d="m13 8 5-5 2.500 2.500-5 5"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 11.500A2 2 0 0 0 9.300 20.500h5.400a2 2 0 0 0 2-2L17.500 7M10 11v5.500M14 11v5.500"/></symbol>
 </svg>
@@ -400,48 +406,68 @@
     <section class="view view-pdf" aria-labelledby="pdfTitle">
      <div class="img-left">
       <h1 id="pdfTitle" class="sr-only">Folio</h1>
-      <div class="img-open b-open"><button class="primary" id="pdfOpen"><svg><use href="#i-pdf"/></svg>Open</button></div>
+      <div class="img-open"><button class="primary" id="pdfOpen"><svg><use href="#i-pdf"/></svg>Open</button><button class="btn" id="pdfUndo" title="Take back the last thing you added or deleted" disabled>Undo</button></div>
       <fieldset class="img-steps" id="pdfSteps" disabled>
        <div class="card img-step">
+        <div class="step-head"><h2>Tools</h2></div>
+        <div class="pdf-row three" id="pdfTools">
+         <button class="btn" data-mode="text" aria-pressed="false" title="Click on the page and type"><svg><use href="#i-text"/></svg>Text</button>
+         <button class="btn" data-mode="edit" aria-pressed="false" title="Click a line of text to change it"><svg><use href="#i-edit"/></svg>Edit</button>
+         <button class="btn" data-mode="mark" aria-pressed="false" title="Highlight: click a line, or drag over the page"><svg><use href="#i-mark"/></svg>Mark</button>
+         <button class="btn" id="pdfSign" title="Draw your signature"><svg><use href="#i-pen"/></svg>Sign</button>
+         <button class="btn" id="pdfLogo" title="Add a logo, or a picture of your signature"><svg><use href="#i-image"/></svg>Logo</button>
+        </div>
+        <div class="pdf-opts" id="pdfOpts" hidden>
+         <span id="pdfColors" class="pdf-colors" role="group" aria-label="Color"></span>
+         <span id="pdfSizes" class="pdf-sizes"><button class="btn" data-step="-1" aria-label="Smaller letters">−</button><output id="pdfSize"></output><button class="btn" data-step="1" aria-label="Bigger letters">+</button></span>
+         <label class="b-check pdf-all" id="pdfAllRow" title="Put it on every page, at the same place"><input type="checkbox" id="pdfAll"><span>Everywhere</span></label>
+        </div>
+       </div>
+       <div class="card img-step">
+        <div class="step-head"><h2>Stash</h2></div>
+        <div class="pdf-who"><select id="pdfWho" aria-label="Profile" title="Choose whose details to use. On a form, the matching boxes are filled in at once."></select><button class="btn" id="pdfFill" title="Put this profile in the matching empty boxes of the form" hidden>Fill</button></div>
+        <div class="pills pdf-stash" id="pdfStash" role="group" aria-label="Put a saved detail in the PDF"></div>
+       </div>
+       <div class="card img-step">
         <div class="step-head"><h2>Pages</h2><span class="step-hint" id="pdfCount"></span></div>
-        <div class="pdf-row">
+        <div class="pdf-row three">
          <button class="btn" id="pdfDelete" title="Leave the ticked pages out (or the page you see)">Delete</button>
-         <button class="btn" id="pdfUndo" title="Bring the last deleted pages back" disabled>Undo</button>
          <button class="btn" id="pdfExtract" title="Save only the ticked pages (or the page you see) as a new PDF">Extract</button>
          <button class="btn" id="pdfSplit" title="Save every page as its own PDF, in a new folder">Split</button>
         </div>
        </div>
        <div class="card img-step">
-        <div class="step-head"><h2>Stamp</h2></div>
-        <div class="pdf-row">
-         <button class="btn" id="pdfSign" title="Draw your signature"><svg><use href="#i-pen"/></svg>Sign</button>
-         <button class="btn" id="pdfLogo" title="Add a logo, or a picture of your signature"><svg><use href="#i-image"/></svg>Logo</button>
-        </div>
-        <label class="b-check pdf-all" id="pdfAllRow" title="Put it on every page, at the same place" hidden><input type="checkbox" id="pdfAll"><span>Everywhere</span></label>
-       </div>
-       <div class="card img-step">
         <div class="step-head"><h2>Compress</h2></div>
-        <div class="seg" id="pdfLevel" role="group" aria-label="Compress"><button data-l="">Off</button><button data-l="light" title="Best pictures">Light</button><button class="on" data-l="medium" title="Good for e-mail">Medium</button><button data-l="strong" title="Smallest file, softer pictures">Strong</button></div>
+        <div class="seg" id="pdfLevel" role="group" aria-label="Compress"><button class="on" data-l="" title="Pictures stay as they are">Off</button><button data-l="light" title="Best pictures">Light</button><button data-l="medium" title="Good for e-mail">Medium</button><button data-l="strong" title="Smallest file, softer pictures">Strong</button></div>
        </div>
-       <div class="img-actions b-actions">
-        <button class="primary" id="pdfSave" title="Saves a new PDF. The original is not changed.">Save</button>
+       <div class="img-actions pdf-row">
+        <button class="btn" id="pdfSave" title="Put the changes in the original file">Save</button>
+        <button class="primary" id="pdfExport" title="Make a new PDF. The original is not changed.">Export</button>
        </div>
       </fieldset>
      </div>
      <div class="img-right card">
       <p class="cap-note img-toast" id="pdfNote" role="status" hidden></p>
       <div class="img-stage" id="pdfStage">
-       <div class="img-empty" id="pdfDrop"><svg><use href="#i-pdf"/></svg><strong>Drop</strong></div>
-       <div class="pdf-page" id="pdfPage" hidden><img id="pdfPrev" alt="" draggable="false"><div id="pdfStamps"></div></div>
+       <div class="img-empty" id="pdfDrop"><svg><use href="#i-pdf"/></svg><strong>Drop</strong><button class="btn" id="pdfSample" title="Open a practice form to try the tools and your profiles">Sample</button></div>
+       <div class="pdf-page" id="pdfPage" hidden><img id="pdfPrev" alt="" draggable="false"><div id="pdfFields"></div><div id="pdfStamps"></div></div>
       </div>
       <div class="pdf-thumbs" id="pdfThumbs" role="group" aria-label="Pages" hidden></div>
-      <div class="img-info" id="pdfInfo"></div>
+      <div class="pdf-foot"><div class="img-info" id="pdfInfo"></div><button class="btn" id="pdfZoom" aria-pressed="false" title="Bigger page, easier to type on" hidden><svg><use href="#i-zoom"/></svg>Zoom</button></div>
      </div>
      <dialog class="pdf-pad" id="pdfPad" aria-labelledby="padTitle">
       <h2 id="padTitle">Signature</h2>
       <canvas id="padInk" width="960" height="360" aria-label="Draw your signature here with the mouse"></canvas>
       <div class="pad-actions"><button class="btn" id="padClear">Clear</button><button class="btn" id="padCancel">Cancel</button><button class="primary" id="padDone" autofocus>Add</button></div>
      </dialog>
+    </section>
+    <!-- Saved details -->
+    <section class="view view-stash" aria-labelledby="stashTitle">
+     <h1 id="stashTitle" class="sr-only">Stash</h1>
+     <p class="cap-note" id="stashNote" role="status" hidden></p>
+     <div class="stash-bar"><div class="pills" id="stashProfiles" role="group" aria-label="Profiles"></div><button class="btn" id="stashNew" title="Add a profile, for another person or company"><svg><use href="#i-plus"/></svg>Profile</button></div>
+     <ul class="card stash-list" id="stashList"></ul>
+     <div class="foot"><span class="stash-safe">Kept on this computer only. Not for passwords.</span><button class="btn" id="stashTry" title="Open the practice form in Folio and fill it with this profile">Sample</button><button class="primary" id="stashAdd" title="Add another detail to this profile"><svg><use href="#i-plus"/></svg>Add</button></div>
     </section>
   </main>
 </div>
