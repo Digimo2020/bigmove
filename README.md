@@ -6,7 +6,7 @@
 
 **Copy or move big files and folders on Windows and Mac, and watch it happen.**
 
-### ⬇ [Download for Windows (DigimoToolbox-1.1.5.exe)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.5/DigimoToolbox-1.1.5.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (DigimoToolbox-Mac-1.1.5.zip)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.5/DigimoToolbox-Mac-1.1.5.zip)
+### ⬇ [Download for Windows (DigimoToolbox-1.1.9.exe)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-1.1.9.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (DigimoToolbox-Mac-1.1.9.zip)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-Mac-1.1.9.zip)
 
 Drag a file or folder into the window (or pick it), choose where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
 
@@ -18,8 +18,8 @@ These links give the newest version; the version number is in the file name, so 
 
 | System | File | How to start |
 |---|---|---|
-| Windows 10 / 11 | [`DigimoToolbox-1.1.5.exe`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.5/DigimoToolbox-1.1.5.exe) | Double-click it. Nothing to install. |
-| Mac (Apple Silicon: M1 or newer) | [`DigimoToolbox-Mac-1.1.5.zip`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.5/DigimoToolbox-Mac-1.1.5.zip) | Unzip, then drag `BigMove.app` into Applications. |
+| Windows 10 / 11 | [`DigimoToolbox-1.1.9.exe`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-1.1.9.exe) | Double-click it. Nothing to install. |
+| Mac (Apple Silicon: M1 or newer) | [`DigimoToolbox-Mac-1.1.9.zip`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-Mac-1.1.9.zip) | Unzip, then drag `BigMove.app` into Applications. |
 
 The apps are not signed with a paid developer certificate, so the first start shows a warning:
 
