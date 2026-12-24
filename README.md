@@ -14,7 +14,7 @@ Drag a file or folder into the window (or pick it), choose where it goes, press 
 
 ## Download
 
-These links give the newest version; the version number is in the file name, so you can always tell which one you have (it also shows at the top of the app window). Older versions are on the [Releases page](https://github.com/Digimo2020/digimo-toolbox/releases).
+These links give the newest version; the version number is in the file name, so you can always tell which one you have (it also shows at the bottom of the Activity panel). Older versions are on the [Releases page](https://github.com/Digimo2020/digimo-toolbox/releases).
 
 | System | File | How to start |
 |---|---|---|
@@ -30,18 +30,20 @@ On an Intel Mac, use [Run from source](#run-from-source) instead.
 
 ## What you see
 
+Since version 1.1.5 the window is small and compact, like a utility. The sizing and layout rules are in [docs/UI_RULES.md](docs/UI_RULES.md).
+
 | Choose | Transfer | Finished |
 |---|---|---|
 | ![Choosing source and destination](docs/setup.png) | ![Transfer in light mode](docs/transfer-light.png) | ![Finished screen](docs/done.png) |
 
 - **Drive to drive view:** file icons fly from the source to the destination, more and faster as the speed rises.
-- **Big percentage ring** with the amount sent so far.
+- **Percentage and progress bar** with the amount sent so far.
 - **Four numbers:** amount sent, files done, speed, time left.
 - **Speed graph** over time, with the peak.
 - **Now sending:** the current file and its own progress bar.
 - **Destination drive bar** filling up as data arrives.
 - **Queue (version 1.1.1):** while something is copying or moving, press **Add another to the queue**, pick the next file or folder and press **Add to queue**. The jobs run one at a time, and each starts by itself when the one before has finished. Waiting jobs can be removed, a stopped or failed job does not stop the rest, and the last screen lists every job. Copy and Move can be mixed.
-- **Activity panel:** every file as it arrives, skipped or failed. You can close it or drag it wider.
+- **Activity panel:** every file as it arrives, skipped or failed. It is closed at first; open it with the button at the top left, and drag it wider if you need.
 - **Light and dark** theme, or follow the system. It also fits a narrow window:
 
 <img src="docs/phone.png" alt="Digimo Toolbox in a narrow window" width="280">
@@ -52,11 +54,12 @@ Digimo Toolbox is now a small toolbox with tabs along the top. The **apps button
 
 - **Screen capture.** Full screen or a box you drag. The picture is saved to a folder (default: `Pictures\Digimo Toolbox Captures`) and copied to the clipboard, and the newest pictures show in a gallery next to the controls. On Windows you can also add notes after you select an area: dots, lines, arrows, boxes, circles and text call-outs, in five colors. The original pixels are never changed.
 - **Tray icon (Windows).** Closing the window hides the app to the tray instead of quitting, and it can start with Windows. Double-click the tray icon for a full-screen capture; right-click for select area, color picker, the capture folder and Quit.
+- **Menu bar icon (Mac, version 1.1.4).** The Digimo logo sits at the top of the screen, next to the clock. Click it for full screen, select area, pick a color, the last picture, the capture folder and Quit. The red button hides the window and the app keeps running; click the Dock icon or **Open Digimo Toolbox** to bring it back. **Start with your Mac** is a switch in the Screen capture tab, off by default. Pictures need permission once: **System Settings → Privacy & Security → Screen Recording**.
 - **Color picker.** Pick any color on screen with a magnifier. Shows HEX, RGB, HSL and more, the closest color name, matching colors, a contrast check, and saved and recent colors.
 - **Image tool.** Open, drop or paste a picture, crop it (free or fixed shape), make it smaller by percent or pixels, and save it as PNG, JPG or WebP. Saving always makes a **new** file next to the original (`name-edited.jpg`); the original is never changed.
-- **Whole folder (version 1.1.2).** In the Image tool, switch to **Whole folder**, pick a folder (or drop one), and every picture inside it, including sub-folders and mixed types (PNG, JPG, WebP, BMP, GIF, TIFF), is converted to PNG, JPG or WebP. Choose **Keep original size**, or **Same size**: type a width and a height and each picture is fitted inside that box, always keeping its shape (nothing is stretched, cropped or padded, and small pictures can stay small). The results go into a new folder next to yours, `<name>-converted`; the originals are never changed and nothing is overwritten. A picture that cannot be read is listed and the rest carry on. You can stop at any time.
+- **Whole folder (version 1.1.2).** In the Image tool, switch to **Whole folder**, pick a folder (or drop one), and every picture inside it, including sub-folders and mixed types (PNG, JPG, WebP, BMP, GIF, TIFF), is converted to PNG, JPG or WebP. Choose **Original size**, or **Same size**: type a width and a height and each picture is fitted inside that box, always keeping its shape (nothing is stretched, cropped or padded, and small pictures can stay small). The results go into a new folder next to yours, `<name>-converted`; the originals are never changed and nothing is overwritten. A picture that cannot be read is listed and the rest carry on. You can stop at any time.
 
-The tray, the pick screen and the notes work on Windows. On a Mac the capture tab uses the system select tool, and the Image tool works on both.
+Notes on a capture work on Windows only. On a Mac, select area and the color picker use the system's own tools. The Image tool works on both.
 
 ## Your files stay safe
 

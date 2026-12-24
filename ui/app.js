@@ -47,18 +47,18 @@
   function setPanel(open) {
     body.classList.toggle("panel-closed", !open);
     $("panelToggle").setAttribute("aria-expanded", String(open));
-    localStorage.setItem("bm-panel", open ? "1" : "0");
+    localStorage.setItem("dt-panel", open ? "1" : "0");
   }
   $("panelToggle").onclick = () => setPanel(body.classList.contains("panel-closed"));
   $("panelClose").onclick = () => setPanel(false);
-  setPanel(localStorage.getItem("bm-panel") !== "0" && innerWidth > 760);
+  setPanel(localStorage.getItem("dt-panel") === "1" && innerWidth > 640);
 
   function setPanelWidth(w) {
-    w = Math.max(220, Math.min(520, w));
+    w = Math.max(180, Math.min(360, w));
     root.style.setProperty("--panel-w", w + "px");
-    localStorage.setItem("bm-panel-w", w);
+    localStorage.setItem("dt-panel-w", w);
   }
-  if (localStorage.getItem("bm-panel-w")) setPanelWidth(+localStorage.getItem("bm-panel-w"));
+  if (localStorage.getItem("dt-panel-w")) setPanelWidth(+localStorage.getItem("dt-panel-w"));
   $("grip").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     body.classList.add("resizing");
@@ -195,7 +195,6 @@
     }
     btn.textContent = btnLabel();
     btn.disabled = true;
-    document.querySelector(".route").classList.toggle("ready", !!(info && !info.error));
     const add = $("toCard").querySelector(".cap-add");
     add.style.width = "0";
     $("clashSet").hidden = !(info && info.exists);
@@ -426,10 +425,9 @@
   }
 
   // Flying file packets: more and faster as the speed goes up
-  // Ring and lane glide smoothly towards the real percentage
+  // The number and the lane glide smoothly towards the real percentage
   function paintPct(p) {
     state.shownPct = p;
-    $("ringFill").style.strokeDashoffset = (552.92 * (1 - p / 100)).toFixed(2) + "px";
     $("laneFill").style.width = p + "%";
   }
   function startFrames() { if (!state.frameOn) { state.frameOn = true; requestAnimationFrame(frame); } }
@@ -451,11 +449,11 @@
     const lane = $("lane");
     if (lane.childElementCount > 18) return;
     const p = document.createElement("div");
-    p.className = "packet" + (Math.random() < .35 ? " small" : "");
+    p.className = "packet";
     const dur = Math.max(0.7, 2.1 - Math.log2(1 + mbps) * 0.13);
     p.style.setProperty("--w", lane.clientWidth + "px");
     p.style.setProperty("--dur", dur + "s");
-    p.style.setProperty("--y", (Math.random() * 22 - 11).toFixed(1) + "px");
+    p.style.setProperty("--y", (Math.random() * 12 - 6).toFixed(1) + "px");
     p.addEventListener("animationend", () => p.remove());
     lane.appendChild(p);
   }
@@ -487,7 +485,7 @@
     g.strokeStyle = accent; g.lineWidth = 2; g.lineJoin = "round"; g.stroke();
     const [lx, ly] = pt(data[data.length - 1], data.length - 1);
     g.beginPath(); g.arc(lx - 1, ly, 4, 0, 7); g.fillStyle = accent; g.fill();
-    g.fillStyle = muted; g.font = "12px " + css.getPropertyValue("--font");
+    g.fillStyle = muted; g.font = "11px " + css.getPropertyValue("--font");
     g.fillText(bytes(max / 1.15) + "/s", 4, 14);
   }
   addEventListener("resize", drawChart);
@@ -542,7 +540,7 @@
     state.src = null; state.info = null;
     const c = $("fromCard");
     c.className = "end empty";
-    c.querySelector(".end-name").textContent = "Nothing chosen yet";
+    c.querySelector(".end-name").textContent = "Drop a file or folder here";
     c.querySelector(".end-path").textContent = "";
     c.querySelector(".cap").hidden = true;
     if (state.dst) api.drive(state.dst.path).then((d) => { state.dst.drive = d; fillEnd($("toCard"), state.dst, "drive"); });
@@ -630,6 +628,10 @@
     $("notesRow").hidden = !i.area || i.notesOk === false;
     $("startupRow").hidden = i.startup === null || i.startup === undefined;
     $("startupSw").checked = !!i.startup;
+    if (i.mac) {
+      $("startupName").textContent = "Start with your Mac";
+      $("startupNote").textContent = "Waits quietly in the menu bar, at the top of the screen.";
+    }
     $("shotArea").hidden = !i.area;
     $("recentCount").textContent = i.recent.length ? plural(i.recent.length, "picture") + " · newest first" : "";
     $("recent").innerHTML = i.recent.map((r) =>
@@ -642,7 +644,7 @@
     if (capBusy) return;
     capBusy = true;
     $("shotFull").disabled = $("shotArea").disabled = true;
-    capNote(kind === "area" ? "Drag a box over the part you want…" : "Taking the picture…");
+    capNote(kind === "area" ? "Drag a box over the part you want. Esc cancels." : "Taking the picture…");
     try {
       const r = await api.capture_now(kind);
       if (r.cancelled) capNote("Cancelled. Nothing was saved.");
@@ -650,7 +652,7 @@
       else {
         const name = r.path.split(/[\\/]/).pop();
         const size = r.width ? ` (${r.width} × ${r.height})` : "";
-        capNote(r.copied ? `Saved ${name}${size} and copied. Paste it with Ctrl+V.`
+        capNote(r.copied ? `Saved ${name}${size} and copied. Ready to paste.`
           : `Saved ${name}${size}.` + (r.error ? " Not copied: " + r.error : ""), !!r.error);
         await capRefresh(r.path);
       }
@@ -726,7 +728,7 @@
     else paintLists();
   }
   function copyNote(d, copied) {
-    colNote(copied ? `Picked ${d.hex} (${d.name}) and copied. Paste it with Ctrl+V.` : `Picked ${d.hex} (${d.name}).`);
+    colNote(copied ? `Picked ${d.hex} (${d.name}) and copied. Ready to paste.` : `Picked ${d.hex} (${d.name}).`);
   }
   $("colPick").onclick = async () => {
     if (col.busy) return;
@@ -1034,7 +1036,7 @@
   $("imgCopy").onclick = async () => {
     if (im.busy || !im.loaded) return;
     const r = await api.image_copy(imOpts());
-    if (r.error) imNote("Could not copy: " + r.error, true); else imNote(`Copied (${r.width} × ${r.height}). Paste it with Ctrl+V.`);
+    if (r.error) imNote("Could not copy: " + r.error, true); else imNote(`Copied (${r.width} × ${r.height}). Ready to paste.`);
   };
 
   // ---------- Image tool: whole folder ----------
@@ -1182,15 +1184,15 @@
   bRefresh();
   setImgMode("one");
 
-  // Drag the line between tools and gallery. Limits: tools 300-600 px, gallery at least 320 px.
+  // Drag the line between tools and gallery. Limits: tools 232-420 px, gallery at least 220 px.
   function setCapLeft(w, save) {
     const view = document.querySelector(".view-capture");
-    const room = view.clientWidth - 48 - 20 - 320;
-    w = Math.round(Math.max(300, Math.min(600, room, w)));
+    const room = view.clientWidth - 32 - 13 - 220;
+    w = Math.round(Math.max(232, Math.min(420, room, w)));
     root.style.setProperty("--cap-left", w + "px");
-    if (save) localStorage.setItem("bm-cap-left", w);
+    if (save) localStorage.setItem("dt-cap-left", w);
   }
-  if (localStorage.getItem("bm-cap-left")) root.style.setProperty("--cap-left", localStorage.getItem("bm-cap-left") + "px");
+  if (localStorage.getItem("dt-cap-left")) root.style.setProperty("--cap-left", localStorage.getItem("dt-cap-left") + "px");
   $("capSplit").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     body.classList.add("cap-resizing");
@@ -1205,7 +1207,7 @@
     if (e.key === "ArrowLeft") setCapLeft(w - 20, true);
     if (e.key === "ArrowRight") setCapLeft(w + 20, true);
   });
-  $("capSplit").addEventListener("dblclick", () => { root.style.removeProperty("--cap-left"); localStorage.removeItem("bm-cap-left"); });
+  $("capSplit").addEventListener("dblclick", () => { root.style.removeProperty("--cap-left"); localStorage.removeItem("dt-cap-left"); });
 
   $("recent").addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) api.open_file(b.dataset.path); });
 
