@@ -72,8 +72,7 @@
         <span class="rs-go" id="runStripGo">Show progress</span>
       </button>
       <div class="queue-box" id="queueBox" hidden></div>
-      <h1 id="setupTitle">Copy or move big files</h1>
-      <p class="lead">Drag a file or folder into this window, or pick it below.</p>
+      <h1 id="setupTitle" class="sr-only">Copy or move big files</h1>
 
       <div class="route">
         <article class="end empty" id="fromCard">
@@ -81,7 +80,7 @@
           <div class="end-body">
             <svg class="end-ico"><use href="#i-folder"/></svg>
             <div class="end-text">
-              <strong class="end-name">Nothing chosen yet</strong>
+              <strong class="end-name">Drop a file or folder here</strong>
               <span class="end-path"></span>
             </div>
           </div>
@@ -92,14 +91,12 @@
           </div>
         </article>
 
-        <div class="route-link" aria-hidden="true"><svg><use href="#i-arrow"/></svg></div>
-
         <article class="end empty" id="toCard">
           <span class="end-label">To</span>
           <div class="end-body">
             <svg class="end-ico"><use href="#i-drive"/></svg>
             <div class="end-text">
-              <strong class="end-name">Nothing chosen yet</strong>
+              <strong class="end-name">Choose where it goes</strong>
               <span class="end-path"></span>
             </div>
           </div>
@@ -108,25 +105,30 @@
             <button class="btn" id="pickDst"><svg><use href="#i-folder"/></svg>Choose folder</button>
           </div>
         </article>
+
+        <div class="mode" id="modeSet" role="radiogroup" aria-label="Action">
+          <span class="end-label" aria-hidden="true">Action</span>
+          <span class="mode-hint"><span class="hint-copy">The original stays where it is.</span><span class="hint-move">The original is removed only after everything has arrived safely.</span></span>
+          <div class="seg">
+            <label><input type="radio" name="mode" value="copy" checked>Copy</label>
+            <label><input type="radio" name="mode" value="move">Move</label>
+          </div>
+        </div>
       </div>
 
       <p class="drop-note" id="dropNote" role="status" hidden></p>
 
-      <fieldset class="choice" id="modeSet">
-        <legend>What should happen?</legend>
-        <label class="opt"><input type="radio" name="mode" value="copy" checked><span class="opt-dot"></span><span class="opt-text"><strong>Copy</strong><small>The original stays where it is.</small></span></label>
-        <label class="opt"><input type="radio" name="mode" value="move"><span class="opt-dot"></span><span class="opt-text"><strong>Move</strong><small>The original is removed only after everything has arrived safely.</small></span></label>
-      </fieldset>
-
       <fieldset class="choice" id="clashSet" hidden>
         <legend>Something with the same name is already there</legend>
-        <label class="opt"><input type="radio" name="clash" value="keep" checked><span class="opt-dot"></span><span class="opt-text"><strong>Keep both</strong><small>The new one gets a number, like “Photos (2)”.</small></span></label>
-        <label class="opt"><input type="radio" name="clash" value="replace"><span class="opt-dot"></span><span class="opt-text"><strong>Replace</strong><small>Files with the same name are overwritten.</small></span></label>
-        <label class="opt"><input type="radio" name="clash" value="skip"><span class="opt-dot"></span><span class="opt-text"><strong>Skip</strong><small>Only files that aren’t there yet are sent.</small></span></label>
+        <label class="opt"><input type="radio" name="clash" value="keep" checked><span class="opt-text"><strong>Keep both</strong><small>The new one gets a number, like “Photos (2)”.</small></span></label>
+        <label class="opt"><input type="radio" name="clash" value="replace"><span class="opt-text"><strong>Replace</strong><small>Files with the same name are overwritten.</small></span></label>
+        <label class="opt"><input type="radio" name="clash" value="skip"><span class="opt-text"><strong>Skip</strong><small>Only files that aren’t there yet are sent.</small></span></label>
       </fieldset>
 
-      <div class="summary" id="summary" aria-live="polite"></div>
-      <button class="primary" id="startBtn" disabled>Start copying</button>
+      <div class="foot">
+        <div class="summary" id="summary" aria-live="polite"></div>
+        <button class="primary" id="startBtn" disabled>Start copying</button>
+      </div>
     </section>
 
     <!-- 2. Transfer in progress -->
@@ -150,14 +152,8 @@
       </div>
 
       <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gauge">
-        <svg viewBox="0 0 200 200" class="ring">
-          <circle cx="100" cy="100" r="88" class="ring-track"/>
-          <circle cx="100" cy="100" r="88" class="ring-fill" id="ringFill"/>
-        </svg>
-        <div class="gauge-text">
-          <span class="pct"><b id="pct">0</b><i>%</i></span>
-          <span class="gauge-sub" id="gaugeSub">Getting ready</span>
-        </div>
+        <span class="pct"><b id="pct">0</b><i>%</i></span>
+        <span class="gauge-sub" id="gaugeSub">Getting ready</span>
       </div>
 
       <div class="tiles">
@@ -169,7 +165,7 @@
 
       <div class="card chart-card">
         <div class="card-head"><span>Speed over time</span><span class="muted" id="chartPeak">peak –</span></div>
-        <canvas id="chart" height="120"></canvas>
+        <canvas id="chart" height="72"></canvas>
       </div>
 
       <div class="card current">
@@ -179,15 +175,19 @@
       </div>
 
       <div class="queue-box" id="runQueue" hidden></div>
-      <button class="btn wide" id="addMoreBtn">Add another to the queue</button>
-      <button class="btn danger wide" id="cancelBtn">Cancel</button>
+      <div class="foot">
+        <button class="btn danger" id="cancelBtn">Cancel</button>
+        <button class="btn" id="addMoreBtn">Add another to the queue</button>
+      </div>
     </section>
 
     <!-- 3. Finished -->
     <section class="view view-done" aria-labelledby="doneTitle">
+      <div class="done-head">
       <div class="badge" id="badge"><svg viewBox="0 0 24 24"><use href="#i-check" id="badgeUse"/></svg></div>
       <h1 id="doneTitle">All done</h1>
       <p class="lead" id="doneText"></p>
+      </div>
       <div class="tiles">
         <div class="tile"><span class="tile-label">Sent</span><b class="tile-value" id="dSent">–</b></div>
         <div class="tile"><span class="tile-label">Files</span><b class="tile-value" id="dFiles">–</b></div>
@@ -195,25 +195,25 @@
         <div class="tile"><span class="tile-label">Took</span><b class="tile-value" id="dTime">–</b></div>
       </div>
       <div class="queue-box" id="doneList" hidden></div>
-      <div class="actions">
+      <div class="foot">
+        <button class="btn" id="againBtn">New transfer</button>
         <button class="primary" id="revealBtn">Show in folder</button>
-        <button class="btn wide" id="againBtn">New transfer</button>
       </div>
     </section>
     <!-- Screen capture tool -->
     <section class="view view-capture" aria-labelledby="capTitle">
      <div class="cap-tools">
-      <h1 id="capTitle">Screen capture</h1>
-      <p class="lead">The window hides while the picture is taken. Each picture is saved and copied, ready to paste.</p>
+      <h1 id="capTitle" class="sr-only">Screen capture</h1>
+      <p class="lead">The window hides while the picture is taken.</p>
 
       <div class="shots">
-        <button class="shot" id="shotFull">
+        <button class="shot" id="shotFull" title="Everything on all your screens">
           <svg class="shot-ico"><use href="#i-monitor"/></svg>
-          <span class="shot-text"><strong>Full screen</strong><small>Everything on all your screens.</small></span>
+          Full screen
         </button>
-        <button class="shot" id="shotArea">
+        <button class="shot" id="shotArea" title="Drag a box over the part you want. Esc cancels.">
           <svg class="shot-ico"><use href="#i-area"/></svg>
-          <span class="shot-text"><strong>Select area</strong><small>Drag a box over the part you want. Esc cancels.</small></span>
+          Select area
         </button>
       </div>
 
@@ -228,7 +228,7 @@
           </div>
         </div>
         <label class="set-row switch-row">
-          <span class="set-text"><strong>Copy to clipboard</strong><span>Ready to paste with Ctrl+V.</span></span>
+          <span class="set-text"><strong>Copy to clipboard</strong><span>Ready to paste.</span></span>
           <input type="checkbox" class="switch" id="capClip" checked>
         </label>
         <label class="set-row switch-row" id="notesRow">
@@ -236,7 +236,7 @@
           <input type="checkbox" class="switch" id="capNotes" checked>
         </label>
         <label class="set-row switch-row" id="startupRow" hidden>
-          <span class="set-text"><strong>Start with Windows</strong><span>Waits quietly in the tray, next to the clock.</span></span>
+          <span class="set-text"><strong id="startupName">Start with Windows</strong><span id="startupNote">Waits quietly in the tray, next to the clock.</span></span>
           <input type="checkbox" class="switch" id="startupSw">
         </label>
       </div>
@@ -251,7 +251,7 @@
     <!-- Color picker tool -->
     <section class="view view-color" aria-labelledby="colTitle">
      <div class="col-left">
-      <h1 id="colTitle">Color picker</h1>
+      <h1 id="colTitle" class="sr-only">Color picker</h1>
       <p class="cap-note" id="colNote" role="status" hidden></p>
       <p class="lead" id="colLead">Click a pixel anywhere on your screen, or type a color.</p>
 
@@ -259,14 +259,14 @@
       <div class="swatch-card card" id="swatchCard">
         <div class="swatch" id="swatch" aria-hidden="true"><span class="swatch-name" id="swatchName">No color yet</span><span class="swatch-hex" id="swatchHex">&nbsp;</span></div>
         <div class="col-input">
-          <input class="text-in" id="colType" type="text" spellcheck="false" autocomplete="off" placeholder="Type #HEX, rgb(…) or a name" aria-label="Type a color">
+          <input class="text-in" id="colType" type="text" spellcheck="false" autocomplete="off" placeholder="#HEX, rgb or name" aria-label="Type a color">
           <button class="btn small" id="colSave" disabled><svg><use href="#i-star"/></svg><span id="colSaveText">Save</span></button>
         </div>
         <ul class="formats" id="formats"></ul>
         <div class="contrast" id="contrast"></div>
       </div>
       <label class="set-row switch-row card-line">
-        <span class="set-text"><strong>Copy HEX after a pick</strong><span>Ready to paste with Ctrl+V.</span></span>
+        <span class="set-text"><strong>Copy HEX after a pick</strong><span>Ready to paste.</span></span>
         <input type="checkbox" class="switch" id="colCopy" checked>
       </label>
      </div>
@@ -288,7 +288,7 @@
     <!-- Image tool -->
     <section class="view view-image" aria-labelledby="imgTitle">
      <div class="img-left">
-      <h1 id="imgTitle">Image tool</h1>
+      <h1 id="imgTitle" class="sr-only">Image tool</h1>
       <p class="lead" id="imgLead">Open a picture, then crop it, make it smaller or change its type.</p>
       <div class="seg img-mode" id="imgMode" role="group" aria-label="What to convert"><button class="on" data-mode="one">One picture</button><button data-mode="folder">Whole folder</button></div>
       <div class="img-open one-only">
@@ -333,7 +333,7 @@
        <fieldset class="img-steps" id="batchSteps" disabled>
         <div class="card img-step">
          <div class="step-head"><span class="step-no">1</span><h2>Size</h2></div>
-         <div class="seg" id="bSizeMode" role="group" aria-label="Size"><button class="on" data-m="keep">Keep original size</button><button data-m="fit">Same size</button></div>
+         <div class="seg" id="bSizeMode" role="group" aria-label="Size"><button class="on" data-m="keep">Original size</button><button data-m="fit">Same size</button></div>
          <div class="size-body" id="bFit" hidden>
           <label class="num"><input type="number" id="bW" min="1" max="16000" value="1920" inputmode="numeric" aria-label="Width in pixels"><span>wide</span></label>
           <span class="b-times" aria-hidden="true">×</span>

@@ -19,7 +19,10 @@ import jobqueue
 import settings
 import tray
 
-VERSION = "1.1.3"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+if sys.platform == "darwin":
+    import tray_mac
+
+VERSION = "1.1.5"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -162,7 +165,9 @@ class Api:
             items.append(r)
         return {"folder": folder, "clipboard": s["capture_clipboard"], "notes": s["capture_notes"], "notesOk": sys.platform == "win32",
                 "recent": items,
-                "startup": s["start_with_windows"] if tray.supported() else None,
+                "startup": s["start_with_windows"] if tray.supported()
+                else tray_mac.starts_at_login() if sys.platform == "darwin" else None,
+                "mac": sys.platform == "darwin",
                 "area": sys.platform in ("win32", "darwin")}
 
     def capture_now(self, kind):
@@ -203,6 +208,10 @@ class Api:
 
     def _capture(self, kind, show_after):
         import time
+        if sys.platform == "darwin" and not tray_mac.screen_allowed():
+            return {"path": None, "copied": False, "cancelled": False,
+                    "error": "macOS does not let Digimo Toolbox see the screen yet. Open System Settings, "
+                             "Privacy & Security, Screen Recording, switch on Digimo Toolbox, then quit and open it again."}
         win = self._window
         was_open = win is not None and show_after
         if was_open:
@@ -227,7 +236,7 @@ class Api:
     def color_info(self):
         s = settings.load()
         return {"copy": s["color_copy"], "saved": s["colors_saved"], "recent": s["colors_recent"],
-                "area": sys.platform == "win32"}
+                "area": sys.platform in ("win32", "darwin")}
 
     def color_describe(self, text):
         """Details for a colour typed or pasted by the user: HEX, rgb(...) or a colour name."""
@@ -251,10 +260,12 @@ class Api:
             win.hide()
             time.sleep(0.35)
         try:
-            img = capture.grab_full_screen()
             if sys.platform == "win32":
                 import picker_win
-                r = picker_win.pick_color_own_thread(img)
+                r = picker_win.pick_color_own_thread(capture.grab_full_screen())
+            elif sys.platform == "darwin":
+                rgb = tray_mac.pick_color()
+                r = (None, None, rgb) if rgb else None      # macOS does not say where the click was
             else:
                 return {"error": "Picking from the screen is not supported on this system yet."}
         except Exception as e:
@@ -525,8 +536,11 @@ class Api:
         return bool(on)
 
     def set_startup(self, on):
-        """The "Start with Windows" switch."""
+        """The "Start with Windows" / "Start with your Mac" switch."""
         on = bool(on)
+        if sys.platform == "darwin":
+            tray_mac.start_at_login(on)
+            return on
         settings.save({"start_with_windows": on})
         try:
             tray.start_with_windows(os.path.abspath(__file__), on)
@@ -572,6 +586,8 @@ def selftest():
                 assert area_win.box_from_points(9, 8, 2, 1) == (2, 1, 9, 8)
                 import picker_win                      # proves the color pick screen is packed in
                 assert callable(picker_win.pick_color_own_thread)
+            if sys.platform == "darwin":
+                assert callable(tray_mac.Tray)          # proves the menu bar icon is packed in
             import annotate                            # proves the note shapes, colors and Image tool are packed in
             assert annotate.norm_rect((9, 8), (2, 1)) == (2, 1, 9, 8)
             assert colors.parse("#00c6a5") is not None, "color parsing broke"
@@ -651,12 +667,13 @@ def main():
         except OSError:
             pass
     api = Api()
-    in_tray = tray.supported() and "--tray" in sys.argv     # started by Windows: no window yet
+    on_mac = sys.platform == "darwin"
+    in_tray = (tray.supported() or on_mac) and "--tray" in sys.argv     # started at sign-in: no window yet
     # On Windows the window always starts hidden: the tray code gives the taskbar the
     # Digimo logo first, then shows the window (unless started quietly at sign-in).
     api._window = webview.create_window(
-        title, resource("ui", "index.html"), js_api=api, hidden=tray.supported(),
-        width=1120, height=800, min_size=(400, 620), background_color="#0d1015")
+        title, resource("ui", "index.html"), js_api=api, hidden=tray.supported() or in_tray,
+        width=780, height=560, min_size=(400, 440), background_color="#0d1015")
     api._window.events.loaded += api.watch_drops
     icon = resource("brand", "app-icon.ico")
     if tray.supported():
@@ -666,6 +683,10 @@ def main():
         api._tray = app_tray
         api._window.events.shown += app_tray.start
         api._window.events.closed += app_tray.remove
+    elif on_mac:
+        api._tray = tray_mac.Tray(api._window, resource("brand", "tray-icon.ico"), on_capture=api.capture_from_tray,
+                                  on_folder=api.capture_open_folder, on_color=api.color_from_tray)
+        api._window.events.shown += api._tray.start
     webview.start(debug="--debug" in sys.argv, icon=icon if tray.supported() else None)
 
 
