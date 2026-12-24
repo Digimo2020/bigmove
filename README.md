@@ -4,11 +4,22 @@
 
 [![Test and build](https://github.com/Digimo2020/digimo-toolbox/actions/workflows/build.yml/badge.svg)](https://github.com/Digimo2020/digimo-toolbox/actions/workflows/build.yml)
 
-**Copy or move big files and folders on Windows and Mac, and watch it happen.**
+**Six small tools for everyday work on Windows and Mac: move files, take screen pictures, pick colors, change pictures, work on PDFs and fill in forms.**
 
 ### ⬇ [Download for Windows (DigimoToolbox-1.1.9.exe)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-1.1.9.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (DigimoToolbox-Mac-1.1.9.zip)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-Mac-1.1.9.zip)
 
-Drag a file or folder into the window (or pick it), choose where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
+| App | What it does | Helpful for |
+|---|---|---|
+| **Shift** | Copy or move big files and folders | External drives, backups, photos and video |
+| **Snap** | Take a picture of the screen | Support, training, reporting a problem |
+| **Hue** | Pick a color on the screen | Design, web and marketing |
+| **Morph** | Crop, resize or convert pictures | Websites, shops, social media |
+| **Folio** | Write in a PDF, fill in forms, highlight, sign, remove or separate pages, make it smaller | Office, sales, accounts |
+| **Stash** | Keep your name, phone, address and other details, ready to put in a PDF | Filling in forms for several people or companies |
+
+**New here? Read the [team guide](user-docs/GUIDE.md).** It explains every tool step by step.
+
+There are no accounts, and the app does not send anything over the internet. Your files and details stay on your computer.
 
 ![Digimo Toolbox copying a folder to another drive](docs/transfer-dark.png)
 
@@ -19,7 +30,7 @@ These links give the newest version; the version number is in the file name, so 
 | System | File | How to start |
 |---|---|---|
 | Windows 10 / 11 | [`DigimoToolbox-1.1.9.exe`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-1.1.9.exe) | Double-click it. Nothing to install. |
-| Mac (Apple Silicon: M1 or newer) | [`DigimoToolbox-Mac-1.1.9.zip`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-Mac-1.1.9.zip) | Unzip, then drag `BigMove.app` into Applications. |
+| Mac (Apple Silicon: M1 or newer) | [`DigimoToolbox-Mac-1.1.9.zip`](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-Mac-1.1.9.zip) | Unzip, then drag `Digimo Toolbox.app` into Applications. |
 
 The apps are not signed with a paid developer certificate, so the first start shows a warning:
 
@@ -28,7 +39,9 @@ The apps are not signed with a paid developer certificate, so the first start sh
 
 On an Intel Mac, use [Run from source](#run-from-source) instead.
 
-## What you see
+## Shift: copy and move
+
+Drag a file or folder into the window (or pick it), choose where it goes, press Start. While it works you see files travelling from one drive to the other, how much has arrived, how fast it is going and how long is left.
 
 Since version 1.1.5 the window is small and compact, like a utility. The sizing and layout rules are in [docs/UI_RULES.md](docs/UI_RULES.md).
 
@@ -48,18 +61,9 @@ Since version 1.1.5 the window is small and compact, like a utility. The sizing 
 
 <img src="docs/phone.png" alt="Digimo Toolbox in a narrow window" width="280">
 
-## The apps
+## The other apps
 
 Each tool has its own tab. Since version 1.1.6 they have short names. The **apps button** (nine dots) lists them all, and so does the menu of the Digimo icon.
-
-| App | What it does |
-|---|---|
-| **Shift** | Copy or move big files and folders |
-| **Snap** | Take a picture of the screen |
-| **Hue** | Pick a color on the screen |
-| **Morph** | Crop, resize or convert pictures |
-| **Folio** | Write in a PDF, fill in forms, highlight, sign, remove or separate pages, make it smaller |
-| **Stash** | Keep your name, phone, address and other details, ready to put in a PDF |
 
 - **Snap.** **Screen** takes everything, **Area** takes a box you drag. The picture is saved to a folder (default: `Pictures\Digimo Toolbox Captures`) and copied to the clipboard, and the newest pictures show in a gallery next to the controls. On Windows you can also add notes after you select an area: dots, lines, arrows, boxes, circles and text call-outs, in five colors. The **Move** button (first in the toolbar, version 1.1.6) lets you drag a note to another place. The original pixels are never changed.
 - **Hue.** Pick any color on screen with a magnifier. Shows HEX, RGB, HSL and more, the closest color name, matching colors, a contrast check, and saved and recent colors.
@@ -126,11 +130,11 @@ Digimo Toolbox picks the fastest method for the drives involved. These are measu
 
 Every change is tested automatically on **Windows and Mac** by GitHub ([see the runs](https://github.com/Digimo2020/digimo-toolbox/actions)):
 
-1. 20 tests of the copy and move engine: identical copies with the system copier and with the plain loop, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel (also in the middle of a big file), full drive, bad destinations.
+1. More than 180 tests of all six tools. The copy and move tests cover identical copies with the system copier and with the plain loop, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel (also in the middle of a big file), full drive, bad destinations.
 2. `Digimo Toolbox.exe` and `Digimo Toolbox.app` are built.
 3. Each built app is started with `--selftest`, which makes it copy and move real files and compare them.
 
-What the automatic tests cannot do is click through the window. That was checked by hand on a Mac.
+What the automatic tests cannot do is click through the window. That is checked in a real window on a Mac; the newest Folio layout has not been looked at on Windows yet.
 
 ## Run from source
 
@@ -160,6 +164,13 @@ The version number lives in one place, `VERSION` in `bigmove.py`, and is shown a
 
 An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does both for every version tag (`v1.0.1`, …) and attaches them to the release.
 
+## Who makes it
+
+Digimo Toolbox is made by **Kazi Fahim** at Digimo.
+
+- [GitHub](https://github.com/Digimo2020)
+- [LinkedIn](https://www.linkedin.com/in/fahimdigital)
+
 ## How it is made
 
 | Part | What it does |
@@ -169,8 +180,9 @@ An `.exe` can only be built on Windows and an `.app` only on a Mac. GitHub does 
 | `pdftool.py` | Folio: draws pages with [pdfium](https://github.com/pypdfium2-team/pypdfium2), writes new files with [pypdf](https://github.com/py-pdf/pypdf). |
 | `stash.py` | Stash: the profiles with saved details, in `stash.json` next to the settings. |
 | `ui/sample-form.pdf` | The practice form. `tests/make_sample_form.py` makes it. |
+| `user-docs/GUIDE.md` | The guide for the people who use the app. |
 | `tools.py` | The names and icons of the apps, for the tray and menu bar. |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | The window: layout, look and animation. |
 | `ui/demo.js` | A fake transfer for previewing the design in a browser (`ui/index.html?demo`). The app never uses it; the screenshots above were taken with it. |
-| `tests/` | The engine tests: `python -m unittest discover tests` |
+| `tests/` | The tests of all the tools: `python -m unittest discover tests` |
 | `.github/workflows/build.yml` | Tests and builds on Windows and Mac. |
