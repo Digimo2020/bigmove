@@ -9,6 +9,7 @@ Also here: closing the window only hides it to the tray, the app starts with Win
 import sys
 import webbrowser
 
+import lang
 import tools
 
 
@@ -200,6 +201,7 @@ class Tray:
         self.window_icon_path = window_icon_path
         self.title = title
         self.icon = None
+        self.labels = []                    # menu entry, its English text, its English hint
         self.quitting = False
         self.was_visible = None
         self.watch = None
@@ -222,7 +224,6 @@ class Tray:
 
         ni = NotifyIcon()
         ni.Icon = Icon(self.icon_path, SystemInformation.SmallIconSize)   # 16, 20 or 24 px by display scale
-        ni.Text = self.title + " - double-click for a screen picture"
         ni.DoubleClick += lambda s, e: self.capture("full")
         ni.BalloonTipClicked += lambda s, e: self._open_last()
 
@@ -232,7 +233,7 @@ class Tray:
         def item(text, action, symbol, bold=False, tip=None):
             it = ToolStripMenuItem(text)
             it.Image = symbol_image(symbol)
-            it.ToolTipText = tip
+            self.labels.append((it, text, tip))
             it.Click += lambda s, e: action()
             if bold:
                 it.Font = Font(it.Font, FontStyle.Bold)    # the double-click action
@@ -251,6 +252,7 @@ class Tray:
         def heading(text):
             it = ToolStripLabel(text)
             it.Enabled = False
+            self.labels.append((it, text, None))
             menu.Items.Add(it)
 
         if self.on_tool:
@@ -268,6 +270,7 @@ class Tray:
 
         ni.Visible = True
         self.icon = ni
+        self._relabel()
         self.window.native.FormClosing += self._on_closing
 
         # Each time the window comes back, give Windows the Digimo icon again. Without this,
@@ -283,6 +286,18 @@ class Tray:
             set_window_taskbar_icon(int(form.Handle.ToInt64()), self.window_icon_path)
         if self.show_window:
             self.open_window()
+
+    def relabel(self):
+        """The language was changed. Handed to the window's own thread, without waiting for it."""
+        if self.icon is not None:
+            from System import Action
+            self.window.native.BeginInvoke(Action(self._relabel))
+
+    def _relabel(self):
+        self.icon.Text = lang.t(self.title + " - double-click for a screen picture")[:63]     # Windows allows 63 letters
+        for it, text, tip in self.labels:
+            it.Text = lang.t(text)
+            it.ToolTipText = lang.t(tip)
 
     def open_tool(self, tool):
         import threading

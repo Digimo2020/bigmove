@@ -98,6 +98,7 @@ Each tool has its own tab. Since version 1.1.6 they have short names. The **apps
 
 - **Hub (version 1.1.10).** Your links, one click from opening in the browser: Google documents, websites, e-mail addresses. **Add** asks for the link, a name and a folder; type a new folder name to make a folder. The folders are the buttons at the top, and **Search** looks in names, links and folders. A deleted link can be brought back with **Undo** while its message shows. The links stay on this computer. Only web and e-mail links are accepted, so a click can never start a program.
 - **Chat (version 1.1.11).** The bar at the bottom switches between **Tools** and **Chat**. Chat is the same team chat as in Digimo Mail. **Sign in with Digimo Mail** opens your browser: sign in there, compare the short code and click **Connect**. The app never sees your password, and it can open the chat only, not your e-mail or files. It keeps its sign-in in the Mac Keychain or the Windows Credential Manager. An administrator first switches on "Digimo Toolbox" for each person. Calls, voice messages and company files stay in Digimo Mail itself. All other tools work without signing in.
+- **Two languages (version 1.2.0).** The flags at the bottom right switch between European Portuguese and English at once: the window, the tray or menu bar menu, messages and the screen notes. Nothing that is open is closed. The first time, the app follows the language of the computer. The names of the tools and your own files, links and details are not translated.
 
 **The Digimo icon** sits in the tray on Windows and in the menu bar on a Mac. Its menu has **Full screen**, **Select area**, **Pick color**, **Capture folder**, all the apps, links to the maker's GitHub and LinkedIn (version 1.1.10), **Digimo Toolbox** and **Quit**; on a Mac also **Last picture**. Closing the window hides it and the app keeps running.
 
@@ -193,6 +194,7 @@ Digimo Toolbox is made by **Kazi Fahim** at Digimo.
 | `ui/sample-form.pdf` | The practice form. `tests/make_sample_form.py` makes it. |
 | `user-docs/GUIDE.md` | The guide for the people who use the app. |
 | `tools.py` | The names and icons of the apps, and the maker's links, for the tray and menu bar. |
+| `ui/pt.js`, `ui/lang.js`, `lang.py` | The two languages. The app is written in English; `pt.js` is the one list with the Portuguese, `lang.js` shows it in the window and `lang.py` in the menus and notes. A new text needs a line in `pt.js` (a test checks most of them). |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | The window: layout, look and animation. |
 | `ui/demo.js` | A fake transfer for previewing the design in a browser (`ui/index.html?demo`). The app never uses it; the screenshots above were taken with it. |
 | `tests/` | The tests of all the tools: `python -m unittest discover tests` |

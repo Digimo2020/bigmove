@@ -7,6 +7,7 @@ anywhere. It is plain text, so it is not a place for passwords.
 import json
 import os
 
+import lang
 import settings
 
 # Shown empty in a new profile. ui/app.js knows these names and finds the matching boxes of a form.
@@ -43,7 +44,7 @@ def load(file=None):
         with open(file or path(), encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
-        data = [{"label": name, "value": ""} for name in STARTERS]
+        data = {"profiles": [{"name": lang.t("Main"), "items": [{"label": lang.t(name), "value": ""} for name in STARTERS]}]}
     try:
         return _clean(data)
     except (KeyError, TypeError, AttributeError):

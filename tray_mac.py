@@ -19,6 +19,7 @@ import objc
 import Quartz
 from PyObjCTools import AppHelper
 
+import lang
 import tools
 
 ICON_HEIGHT = 18                 # points; the usual size in the menu bar
@@ -149,6 +150,7 @@ class Tray:
 
         self.target = _MenuTarget.alloc().init()
         self.target.actions = []
+        self.labels = []                    # menu entry, its English text, its English hint
         menu = AppKit.NSMenu.alloc().init()
         menu.setAutoenablesItems_(False)
 
@@ -158,7 +160,7 @@ class Tray:
             it.setTag_(len(self.target.actions))
             self.target.actions.append(action)
             it.setImage_(AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
-            it.setToolTip_(tip)
+            self.labels.append((it, text, tip))
             menu.addItem_(it)
             return it
 
@@ -167,11 +169,12 @@ class Tray:
 
         def heading(text):
             if hasattr(AppKit.NSMenuItem, "sectionHeaderWithTitle_"):        # macOS 14 and later
-                menu.addItem_(AppKit.NSMenuItem.sectionHeaderWithTitle_(text))
+                it = AppKit.NSMenuItem.sectionHeaderWithTitle_(text)
             else:
                 it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(text, None, "")
                 it.setEnabled_(False)
-                menu.addItem_(it)
+            self.labels.append((it, text, None))
+            menu.addItem_(it)
 
         item("Full screen", lambda: self.capture("full"), "display")
         item("Select area", lambda: self.capture("area"), "crop")
@@ -191,6 +194,7 @@ class Tray:
         line()
         item(self.title, self.open_window, "macwindow")
         item("Quit", self.quit, "power")
+        self._relabel()
 
         bar = AppKit.NSStatusBar.systemStatusBar()
         self.item = bar.statusItemWithLength_(AppKit.NSVariableStatusItemLength)
@@ -201,6 +205,15 @@ class Tray:
         # Without this, macOS may slow a copy down while the window is hidden.
         self.awake = Foundation.NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
             Foundation.NSActivityUserInitiatedAllowingIdleSystemSleep, "Copies run while the window is hidden")
+
+    def relabel(self):
+        """The language was changed. Safe from any thread."""
+        AppHelper.callAfter(self._relabel)
+
+    def _relabel(self):
+        for it, text, tip in getattr(self, "labels", ()):
+            it.setTitle_(lang.t(text))
+            it.setToolTip_(lang.t(tip))
 
     # -- window --
     def _on_closing(self):

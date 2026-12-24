@@ -528,7 +528,7 @@ body[data-imgmode="folder"] #batchStage { display: grid; }
 .view-pdf { grid-template-columns: 236px minmax(0, 1fr); }
 .pdf-right { display: grid; grid-template: "rail stage pages" minmax(0, 1fr) "foot foot pages" auto / auto minmax(0, 1fr) auto; gap: var(--s2); }
 .pdf-rail { grid-area: rail; display: flex; flex-direction: column; gap: 2px; width: 48px; margin: 0; padding: 0; border: 0; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
-.pdf-rail button { flex: none; display: grid; justify-items: center; align-content: center; gap: 2px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: var(--r-s); background: none; color: var(--text); font: inherit; font-size: var(--t-xs); line-height: 1.2; cursor: pointer; transition: background .12s var(--ease); }
+.pdf-rail button { flex: none; display: grid; justify-items: center; align-content: center; gap: 2px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: var(--r-s); background: none; color: var(--text); font: inherit; font-size: var(--t-xs); line-height: 1.2; cursor: pointer; transition: background .12s var(--ease); }
 .pdf-rail button svg { width: 18px; height: 18px; }
 .pdf-rail button:hover { background: var(--surface-2); }
 .pdf-rail button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
@@ -710,6 +710,15 @@ body[data-imgmode="folder"] #batchStage { display: grid; }
 .dock-btn[aria-pressed="true"] svg { color: var(--accent); }
 .dock-n { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: var(--surface); font-size: var(--t-xs); font-weight: 600; line-height: 16px; text-align: center; }
 .dock-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); font-size: var(--t-s); }
+.langs { display: flex; gap: 2px; margin-left: auto; }
+.lang-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: var(--ctl); padding: 0 6px; border: 0; border-radius: var(--r-s);
+  background: transparent; color: var(--muted); font-size: var(--t-xs); font-weight: 600; cursor: pointer;
+}
+.lang-btn svg { width: 18px; height: 12px; border-radius: 2px; fill: none; opacity: .55; }
+.lang-btn:hover { color: var(--text); }
+.lang-btn:hover svg, .lang-btn[aria-pressed="true"] svg { opacity: 1; }
+.lang-btn[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
 
 /* ---------- chat ---------- */
 .chat { display: none; flex: 1; min-width: 0; position: relative; }
