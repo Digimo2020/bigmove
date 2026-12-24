@@ -108,10 +108,11 @@ body[data-tool="color"] .view-color,
 body[data-tool="image"] .view-image,
 body[data-tool="pdf"] .view-pdf { display: grid; overflow: hidden; }
 body[data-tool="media"] .view-media,
+body[data-tool="links"] .view-links,
 body[data-tool="stash"] .view-stash { display: flex; flex-direction: column; gap: var(--s2); }
 
 /* Everything above the action bar keeps a readable width when the window is made large. */
-.view-setup > *, .view-run > *, .view-done > *, .view-stash > *, .view-media > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
+.view-setup > *, .view-run > *, .view-done > *, .view-stash > *, .view-media > *, .view-links > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
 .view > .sr-only { width: 1px; }
 
 /* The action bar: always at the bottom of the window, main action on the right. */
@@ -640,6 +641,26 @@ body[data-imgmode="folder"] #batchStage { display: grid; }
 .view-media .pic-img { display: grid; place-items: center; }
 .view-media .pic-img svg { width: 28px; height: 28px; color: var(--muted); }
 
+/* Saved links */
+#linkFind { flex: none; width: 160px; }
+#linkFind, .link-form input { min-height: var(--ctl); padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface); color: var(--text); font: inherit; }
+#linkFind:focus, .link-form input:focus { border-color: var(--accent); outline: none; }
+.link-form { display: grid; grid-template-columns: 2fr 1.4fr 1fr; gap: var(--s2); }
+.link-form[hidden] { display: none; }
+.link-form label { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: var(--t-s); }
+.link-form input { width: 100%; font-size: 13px; }
+.link-form-foot { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--s2); }
+.link-list { list-style: none; margin: 0; padding: 0; }
+.link-list li { display: flex; align-items: center; gap: var(--s1); padding: 4px var(--s2); }
+.link-list li + li { border-top: 1px solid var(--line); }
+.link-list li.empty { padding: var(--s3); color: var(--muted); }
+.link-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); min-height: 32px; padding: 0 var(--s1); border: 0; border-radius: var(--r-s); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.link-go:hover { background: var(--surface-2); }
+.link-go svg { flex: none; width: 16px; height: 16px; color: var(--accent); }
+.link-go b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-go .muted { flex: 1; min-width: 0; font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-go .tag { flex: none; max-width: 140px; font-size: var(--t-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ---------- Less room ---------- */
 /* Tab names go first: the open tab keeps its name, the others keep icon and tooltip. */
 @container main (max-width: 680px) {
@@ -659,6 +680,12 @@ body[data-imgmode="folder"] #batchStage { display: grid; }
   .flow { grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
 }
 @container main (max-width: 460px) {
+  .tabs { gap: 0; }
+  .tab { padding: 0 6px; }
+  .link-form { grid-template-columns: minmax(0, 1fr); }
+  #linkFind { width: 110px; }
+  .link-go .muted { display: none; }
+  .link-go b { flex: 1; }
   .end-actions { grid-column: 2; grid-row: auto; margin-top: 6px; }
   .end-body { grid-column: 2 / -1; }
   .mode .seg { grid-column: 2; }

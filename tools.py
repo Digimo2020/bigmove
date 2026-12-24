@@ -10,6 +10,7 @@ TOOLS = [
     ("pdf", "Folio", "PDF", "doc.text", "\uEA90"),
     ("stash", "Stash", "Details", "person.text.rectangle", "\uE77B"),
     ("media", "Depot", "Media", "photo.on.rectangle", "\uE8B2"),
+    ("links", "Hub", "Links", "link", "\uE71B"),
 ]
 
 # Who makes the app. Shown at the bottom of the same menus; a click opens the page in the browser.

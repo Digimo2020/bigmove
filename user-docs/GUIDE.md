@@ -1,10 +1,10 @@
 # Digimo Toolbox: team guide
 
-Digimo Toolbox is one small app with seven tools for everyday office work. It runs on Windows and on Mac. This guide says what each tool is for, who it helps and how to use it.
+Digimo Toolbox is one small app with eight tools for everyday office work. It runs on Windows and on Mac. This guide says what each tool is for, who it helps and how to use it.
 
 Written for version 1.1.10. Made by **Kazi Fahim** at Digimo: [GitHub](https://github.com/Digimo2020), [LinkedIn](https://www.linkedin.com/in/fahimdigital).
 
-## The seven tools
+## The eight tools
 
 | Tool | Use it to | Helpful for |
 |---|---|---|
@@ -15,6 +15,7 @@ Written for version 1.1.10. Made by **Kazi Fahim** at Digimo: [GitHub](https://g
 | [**Folio**](#folio-work-on-a-pdf) | Fill in, write in, sign, split or shrink a PDF | Office, sales, accounts |
 | [**Stash**](#stash-keep-details-for-forms) | Keep details that you type in forms again and again | Anyone who fills in forms for several people or companies |
 | [**Depot**](#depot-keep-your-media-together) | Keep pictures, videos and sound in one place | Marketing, social media |
+| [**Hub**](#hub-open-your-important-links) | Keep links to documents and websites, sorted in folders | Everyone |
 
 ## Install the app
 
@@ -136,12 +137,23 @@ New to Folio? Click **Sample** for a practice form.
 - To remove a file, click **Folder** and delete it there.
 - Depot is on your computer only. It is not a backup and it is not shared with the team.
 
+## Hub: open your important links
+
+1. Click **Add**. Paste the link, give it a name and type a folder, for example "Accounts".
+2. Click **Save**.
+3. Click the link to open it in your browser.
+
+- To find a link, click its folder or use **Search**.
+- To make a new folder, type a new name in **Folder**. A folder without links disappears by itself.
+- Your links are on your computer only. Other people do not see them.
+- A link does not give access. To open a private document, you still need permission from its owner.
+
 ## Your data
 
 - There are **no accounts and no sign-in**.
 - The app does not send anything over the internet. Files, pictures and saved details stay on your computer.
-- Profiles are not shared between computers. Each person has their own.
-- Settings and profiles are kept here:
+- Profiles, links and media are not shared between computers. Each person has their own.
+- Settings, profiles and links are kept here:
   - **Windows:** `%APPDATA%\Digimo Toolbox`
   - **Mac:** `~/Library/Application Support/Digimo Toolbox`
 

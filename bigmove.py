@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import uuid
+import webbrowser
 
 import webview
 
@@ -19,6 +20,7 @@ import engine
 import imagebatch
 import imagetool
 import jobqueue
+import links
 import media
 import pdftool
 import settings
@@ -738,6 +740,28 @@ class Api:
     def copy_text(self, text):
         """Copy a saved detail. Returns None or an error."""
         return capture.copy_text(str(text))
+
+    # ---------- saved links tab ----------
+    def links_load(self):
+        try:
+            return {"links": links.load()}
+        except (OSError, ValueError):
+            return {"error": "Your saved links cannot be read. The file was left as it is: %s" % links.path()}
+
+    def links_save(self, rows):
+        try:
+            return {"links": links.save(rows)}
+        except ValueError as e:
+            return {"error": str(e)}
+        except OSError as e:
+            return {"error": "Could not save: %s" % e}
+
+    def link_open(self, url):
+        """Open a link in the browser. Returns None or an error."""
+        try:
+            webbrowser.open(links.address(url))
+        except ValueError as e:
+            return str(e)
 
     # ---------- media library tab ----------
     def media_list(self):
