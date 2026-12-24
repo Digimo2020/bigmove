@@ -17,6 +17,7 @@ clr.AddReference("System.Windows.Forms")
 clr.AddReference("System.Drawing")
 
 import annotate                                                       # noqa: E402
+import lang                                                           # noqa: E402
 from System import Array                                              # noqa: E402
 from System.Drawing import (Bitmap, Brushes, Color, Font, FontStyle,  # noqa: E402
                             Graphics, GraphicsUnit, Pen, PointF, Rectangle, SolidBrush,
@@ -170,7 +171,7 @@ class Painter:
 
     def _draw_text(self, g, s, clip, editing, caret):
         txt = s.get("text", "")
-        shown = txt if (txt or not editing) else "Type a note"
+        shown = txt if (txt or not editing) else lang.t("Type a note")
         if not shown:
             return
         col = s["color"]
@@ -283,10 +284,10 @@ class AreaSelector:
             g.FillRectangle(self.label_bg, l, ly, int(size.Width) + 10, int(size.Height) + 4)
             g.DrawString(text, self.font, Brushes.White, float(l + 5), float(ly + 2))
         if self.stage == "edit":
-            self._paint_hint(g, "Pick a tool and mark the picture.   Enter or the check mark = save and copy.   Esc = cancel")
+            self._paint_hint(g, lang.t("Pick a tool and mark the picture.   Enter or the check mark = save and copy.   Esc = cancel"))
             self.paint_toolbar(g)
         elif not self.box:
-            self._paint_hint(g, "Drag a box over the part you want.   Esc = cancel")
+            self._paint_hint(g, lang.t("Drag a box over the part you want.   Esc = cancel"))
 
     def _paint_hint(self, g, hint):
         size = g.MeasureString(hint, self.font)
@@ -326,13 +327,13 @@ class AreaSelector:
         """The box is chosen: show the toolbar and wait for notes."""
         self.stage = "edit"
         self.painter = Painter()
-        items = [dict(kind="tool", id=i, label=lab) for i, lab in annotate.TOOLS]
+        items = [dict(kind="tool", id=i, label=lang.t(lab)) for i, lab in annotate.TOOLS]
         items.append(dict(kind="sep"))
-        items += [dict(kind="color", id=n, rgb=c, label=n) for n, c in annotate.PALETTE]
+        items += [dict(kind="color", id=n, rgb=c, label=lang.t(n)) for n, c in annotate.PALETTE]
         items.append(dict(kind="sep"))
-        items += [dict(kind="action", id="undo", label="Undo  (Ctrl+Z)"),
-                  dict(kind="action", id="cancel", label="Cancel  (Esc)"),
-                  dict(kind="action", id="done", label="Save and copy  (Enter)")]
+        items += [dict(kind="action", id="undo", label=lang.t("Undo  (Ctrl+Z)")),
+                  dict(kind="action", id="cancel", label=lang.t("Cancel  (Esc)")),
+                  dict(kind="action", id="done", label=lang.t("Save and copy  (Enter)"))]
         for it in items:
             it["w"] = SEP_W if it["kind"] == "sep" else CELL
             it["scale"] = 1.0

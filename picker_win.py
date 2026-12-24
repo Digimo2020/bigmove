@@ -6,6 +6,7 @@ right-click cancels.
 Same building blocks as area_win (WinForms through pythonnet). No hotkeys, nothing global.
 """
 import area_win
+import lang
 from area_win import _per_monitor_dpi, _restore_dpi, to_bitmap, virtual_screen_origin
 
 from System.Drawing import (Brushes, Color, Font, FontStyle, GraphicsUnit, Pen,  # noqa: E402
@@ -65,7 +66,7 @@ class PickSelector:
     def on_paint(self, sender, e):
         g = e.Graphics
         g.DrawImageUnscaled(self.bitmap, 0, 0)
-        hint = "Click to pick a color.   Arrow keys = 1 pixel.   Esc = cancel"
+        hint = lang.t("Click to pick a color.   Arrow keys = 1 pixel.   Esc = cancel")
         size = g.MeasureString(hint, self.font)
         hx = int((self.w - size.Width) / 2)
         g.FillRectangle(self.label_bg, hx - 10, 24, int(size.Width) + 20, int(size.Height) + 12)

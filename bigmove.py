@@ -24,6 +24,7 @@ import account
 import links
 import media
 import pdftool
+import lang
 import settings
 import stash
 import tray
@@ -31,7 +32,7 @@ import tray
 if sys.platform == "darwin":
     import tray_mac
 
-VERSION = "1.1.11"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.2.0"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -204,13 +205,13 @@ class Api:
             return
         if t:
             if not r.get("path"):
-                t.notify("Snap failed", r.get("error") or "Unknown problem", error=True)
+                t.notify(lang.t("Snap failed"), lang.t(r.get("error") or "Unknown problem"), error=True)
             else:
                 name = os.path.basename(r["path"])
-                t.notify("Picture saved" + (" and copied" if r.get("copied") else ""),
-                         name + ("  -  paste it with Ctrl+V" if r.get("copied") else "")
-                         + ("\nNot copied: " + r["error"] if r.get("error") else "")
-                         + "\nClick here to open it.", r["path"], error=bool(r.get("error")))
+                t.notify(lang.t("Picture saved and copied" if r.get("copied") else "Picture saved"),
+                         name + ("  -  " + lang.t("paste it with Ctrl+V") if r.get("copied") else "")
+                         + ("\n" + lang.t("Not copied: " + r["error"]) if r.get("error") else "")
+                         + "\n" + lang.t("Click here to open it."), r["path"], error=bool(r.get("error")))
         if r.get("path") and self._window:
             try:
                 self._window.evaluate_js("window.bmCaptured && window.bmCaptured(%s)" % json.dumps(r["path"]))
@@ -310,12 +311,12 @@ class Api:
         t = self._tray
         if d.get("error"):
             if t:
-                t.notify("Hue failed", d["error"], error=True)
+                t.notify(lang.t("Hue failed"), lang.t(d["error"]), error=True)
             return
         if t:
-            t.notify("Color " + d["hex"] + (" copied" if d["copied"] else ""),
+            t.notify(lang.t("Color " + d["hex"] + (" copied" if d["copied"] else "")),
                      d["name"] + "  -  " + d["formats"][1]["value"]
-                     + ("\nPaste it with Ctrl+V." if d["copied"] else ""))
+                     + ("\n" + lang.t("Paste it with Ctrl+V.") if d["copied"] else ""))
         if self._window:
             try:
                 self._window.evaluate_js("window.bmColorPicked && window.bmColorPicked(%s)" % json.dumps(d))
@@ -397,7 +398,7 @@ class Api:
             return {"error": "Could not open the picture: %s" % e}
 
     def image_open_dialog(self):
-        types = ("Pictures (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.ico)", "All files (*.*)")
+        types = (lang.t("Pictures") + " (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.ico)", lang.t("All files") + " (*.*)")
         result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=types)
         if not result:
             return None
@@ -576,7 +577,7 @@ class Api:
 
     def pdf_logo(self):
         """Choose a logo, or a picture of a signature."""
-        types = ("Pictures (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff)", "All files (*.*)")
+        types = (lang.t("Pictures") + " (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff)", lang.t("All files") + " (*.*)")
         result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=types)
         if not result:
             return None
@@ -826,7 +827,7 @@ class Api:
             return {"error": "Could not add: %s" % (e.strerror or e)}
 
     def media_add_dialog(self):
-        types = ("Media (%s)" % ";".join("*" + x for exts in media.KINDS.values() for x in exts), "All files (*.*)")
+        types = (lang.t("Media") + " (%s)" % ";".join("*" + x for exts in media.KINDS.values() for x in exts), lang.t("All files") + " (*.*)")
         picked = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True, file_types=types)
         return list(picked) if picked else None
 
@@ -840,6 +841,22 @@ class Api:
     def media_open_folder(self):
         os.makedirs(media.folder(), exist_ok=True)
         self._open(media.folder())
+
+    def language(self, computer="en"):
+        """The language to show: the one chosen, or the one of the computer the first time."""
+        chosen = settings.load()["language"] or ("pt" if str(computer).lower().startswith("pt") else "en")
+        return self._use_language(chosen)
+
+    def set_language(self, code):
+        code = self._use_language(code)
+        settings.save({"language": code})
+        return code
+
+    def _use_language(self, code):
+        code = lang.use(code)
+        if self._tray:
+            self._tray.relabel()
+        return code
 
     def set_capture_notes(self, on):
         settings.save({"capture_notes": bool(on)})
@@ -890,7 +907,7 @@ def selftest():
     files, and can copy and move, without opening a window. Exit code 0 means OK."""
     import tempfile
     try:
-        for name in ("index.html", "style.css", "app.js"):
+        for name in ("index.html", "style.css", "app.js", "lang.js", "pt.js"):
             assert os.path.isfile(resource("ui", name)), "missing ui/" + name
         for name in ("app-icon.ico", "tray-icon.ico"):
             assert os.path.isfile(resource("brand", name)), "missing brand/" + name
@@ -909,6 +926,7 @@ def selftest():
             store = account.keyring.get_keyring()      # proves the system's safe place for the sign-in is packed in
             assert store.priority >= 1, "no safe place for the sign-in: " + repr(store)
             assert os.path.isfile(account.certifi.where()), "missing the list for secure connections"
+            assert lang.words()["Save"] == "Guardar", "the Portuguese list is not packed"
             import annotate                            # proves the note shapes, colors and Image tool are packed in
             assert annotate.norm_rect((9, 8), (2, 1)) == (2, 1, 9, 8)
             assert colors.parse("#00c6a5") is not None, "color parsing broke"

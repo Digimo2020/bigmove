@@ -38,6 +38,9 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 - Tabs, buttons, headings and switches are one word. The menu of the Digimo icon may use two.
 - When one word is not enough, the full explanation goes in the tooltip (`title`).
 - Messages about safety, errors and what happens to a file stay full sentences. Never shorten those until they are unclear.
+- Every text exists in English and European Portuguese. Write the English in the code and add the Portuguese to `ui/pt.js`: Guardar, Eliminar, Ficheiro, Ecrã, Palavra-passe, never the Brazilian words.
+- A name that a person typed or a file they chose gets `translate="no"`.
+- Portuguese is longer: check a new screen in both languages at 780 and 400 pixels wide.
 - Do not name keys that differ between Windows and Mac. Write "Ready to paste."
 
 ## Before a release

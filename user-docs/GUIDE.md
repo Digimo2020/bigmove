@@ -149,6 +149,14 @@ New to Folio? Click **Sample** for a practice form.
 - Your links are on your computer only. Other people do not see them.
 - A link does not give access. To open a private document, you still need permission from its owner.
 
+## Language: Portuguese or English
+
+*From version 1.2.0.*
+
+Click a flag at the bottom right: **PT** for Portuguese (Portugal), **EN** for English. Everything changes at once, also the menu of the Digimo icon, and nothing you have open is lost. The app remembers your choice.
+
+The names of the tools (Shift, Snap, Hue...) are the same in both languages. Your own files, links and saved details are never translated.
+
 ## Chat: write with your team
 
 *From version 1.1.11, after Digimo Mail is updated.*

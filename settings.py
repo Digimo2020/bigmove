@@ -10,6 +10,7 @@ import sys
 APP_DIR = "Digimo Toolbox"
 
 DEFAULTS = {
+    "language": None,            # "en" or "pt"; None = not chosen yet, follow the computer
     "capture_folder": None,      # None = Pictures\Digimo Toolbox Captures
     "capture_clipboard": True,   # copy each capture, ready to paste
     "capture_notes": True,       # after dragging a box: toolbar for dot, line, arrow, box, circle, text

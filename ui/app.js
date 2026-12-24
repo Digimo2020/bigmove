@@ -77,6 +77,7 @@
   function fillEnd(card, item, kind) {
     card.classList.remove("empty");
     card.classList.remove("picked"); void card.offsetWidth; card.classList.add("picked");
+    card.querySelector(".end-name").translate = false;         // a name, not a text of the app
     card.querySelector(".end-name").textContent = item.name;
     card.querySelector(".end-path").textContent = "\u200E" + item.path;
     card.querySelector(".end-ico use").setAttribute("href", kind === "file" ? "#i-file" : kind === "drive" ? "#i-drive" : "#i-folder");
@@ -315,7 +316,7 @@
     queueKey = key;
     const html = q.length
       ? `<div class="queue-head"><span>Queue (${q.length})</span><button class="queue-clear" data-clear>Clear</button></div><ul class="queue-list">`
-        + q.map((it, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b title="${esc(it.name)}">&lrm;${esc(it.name)}</b>`
+        + q.map((it, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b translate="no" title="${esc(it.name)}">&lrm;${esc(it.name)}</b>`
           + `<small>${it.mode === "move" ? "Move" : "Copy"} to ${esc(it.meta.dst_name || "")}${it.meta.bytes ? " · " + bytes(it.meta.bytes) : ""}</small></span>`
           + `<button class="q-x" data-id="${it.id}" aria-label="Remove ${esc(it.name)} from the queue" title="Remove"><svg><use href="#i-x"/></svg></button></li>`).join("")
         + `</ul>`
@@ -426,7 +427,7 @@
     state.lastLogged = s.done_files;
     $("log").innerHTML = s.recent.slice().reverse().map((r, i) =>
       `<li class="${i < fresh ? "new" : ""}"><span class="st ${r.status}"><svg><use href="${icon[r.status] || "#i-check"}"/></svg></span>` +
-      `<span class="nm" title="${esc(r.name)}">&lrm;${esc(r.name)}</span><span class="sz">${bytes(r.size)}</span>` +
+      `<span class="nm" translate="no" title="${esc(r.name)}">&lrm;${esc(r.name)}</span><span class="sz">${bytes(r.size)}</span>` +
       (r.status === "error" ? `<span class="err-msg">${esc(errs[r.name] || "Failed")}</span>` : "") + `</li>`).join("")
       || `<li class="empty">Empty</li>`;
   }
@@ -533,7 +534,7 @@
     state.revealPath = many ? (b.last_dst || m.dst_path) : (m.target || m.dst_path);
     const label = { done: "Done", cancelled: "Stopped", failed: "Problems" };
     $("doneList").innerHTML = many
-      ? `<ul class="queue-list">` + b.rows.map((r, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b title="${esc(r.name)}">&lrm;${esc(r.name)}</b>`
+      ? `<ul class="queue-list">` + b.rows.map((r, i) => `<li><span class="q-no">${i + 1}</span><span class="q-text"><b translate="no" title="${esc(r.name)}">&lrm;${esc(r.name)}</b>`
         + `<small>${r.mode === "move" ? "Move" : "Copy"} · ${plural(r.files, "file")} · ${bytes(r.bytes)}${r.failed ? ` · ${r.failed} failed` : ""}</small></span>`
         + `<span class="q-state ${r.state === "done" && !r.failed ? "ok" : r.state === "cancelled" ? "warn" : "bad"}">${r.state === "done" && r.failed ? "Problems" : label[r.state] || r.state}</span></li>`).join("") + `</ul>`
       : "";
@@ -547,6 +548,7 @@
     state.src = null; state.info = null;
     const c = $("fromCard");
     c.className = "end empty";
+    c.querySelector(".end-name").translate = true;
     c.querySelector(".end-name").textContent = "Drop";
     c.querySelector(".end-path").textContent = "";
     c.querySelector(".cap").hidden = true;
@@ -653,7 +655,7 @@
     $("recent").innerHTML = i.recent.map((r) =>
       `<button class="pic${r.path === newPath ? " new" : ""}" data-path="${esc(r.path)}" title="Open ${esc(r.name)}">` +
       `<span class="pic-img" style="background-image:url('${r.thumb || ""}')"></span>` +
-      `<span class="pic-name">${esc(r.name.replace(/\.png$/i, ""))}</span></button>`).join("")
+      `<span class="pic-name" translate="no">${esc(r.name.replace(/\.png$/i, ""))}</span></button>`).join("")
       || `<p class="empty">Empty</p>`;
   }
   async function shoot(kind) {
@@ -709,7 +711,7 @@
     $("mediaList").innerHTML = list.map((i) =>
       `<button class="pic" data-path="${esc(i.path)}" data-kind="${i.kind}" title="Open ${esc(i.name)} (${bytes(i.bytes)})">` +
       `<span class="pic-img"><svg><use href="#${{ picture: "i-image", video: "i-play", audio: "i-sound" }[i.kind]}"/></svg></span>` +
-      `<span class="pic-name">${esc(i.name)}</span></button>`).join("")
+      `<span class="pic-name" translate="no">${esc(i.name)}</span></button>`).join("")
       || `<p class="empty">${md.items.length ? "Empty" : "Drop pictures, videos or sound here, or click Add."}</p>`;
     $("mediaList").querySelectorAll('[data-kind="picture"]').forEach((b) => mdEye.observe(b));
   }
@@ -762,15 +764,15 @@
     if (lk.folder !== null && !folders.includes(lk.folder)) lk.folder = null;
     const named = folders.filter(Boolean);
     $("linkFolders").innerHTML = !named.length ? "" : [null, ...folders].map((f) =>
-      `<button class="pill" aria-pressed="${f === lk.folder}" ${f === null ? "" : `data-f="${esc(f)}"`}>${f === null ? "All" : esc(f || "Other")}</button>`).join("");
+      `<button class="pill" ${f ? 'translate="no"' : ""} aria-pressed="${f === lk.folder}" ${f === null ? "" : `data-f="${esc(f)}"`}>${f === null ? "All" : esc(f || "Other")}</button>`).join("");
     $("linkFolderList").innerHTML = named.map((f) => `<option value="${esc(f)}"></option>`).join("");
     const words = $("linkFind").value.toLowerCase().split(/\s+/).filter(Boolean);
     const list = lk.links.map((l, i) => ({ ...l, i }))
       .filter((l) => (lk.folder === null || l.folder === lk.folder) && words.every((w) => `${l.name} ${l.url} ${l.folder}`.toLowerCase().includes(w)))
       .sort((a, b) => a.name.localeCompare(b.name));
     $("linkList").innerHTML = list.map((l) =>
-      `<li data-i="${l.i}"><button class="link-go" data-do="open" title="Open ${esc(l.url)}"><svg><use href="#i-link"/></svg><b>${esc(l.name)}</b>` +
-      `<span class="muted">${esc(lkHost(l.url))}</span>${lk.folder === null && l.folder ? `<span class="tag">${esc(l.folder)}</span>` : ""}</button>` +
+      `<li data-i="${l.i}"><button class="link-go" data-do="open" title="Open ${esc(l.url)}"><svg><use href="#i-link"/></svg><b translate="no">${esc(l.name)}</b>` +
+      `<span class="muted">${esc(lkHost(l.url))}</span>${lk.folder === null && l.folder ? `<span class="tag" translate="no">${esc(l.folder)}</span>` : ""}</button>` +
       [["copy", "Copy", "i-copy"], ["edit", "Edit", "i-edit"], ["delete", "Delete", "i-trash"]].map(([d, t, ico]) =>
         `<button class="icon-btn" data-do="${d}" title="${t}" aria-label="${t} ${esc(l.name)}"><svg><use href="#${ico}"/></svg></button>`).join("") + `</li>`).join("")
       || `<li class="empty">${lk.links.length ? "Nothing found." : "Click Add to save your first link."}</li>`;
@@ -1227,7 +1229,7 @@
     const size = o.size.mode === "fit"
       ? `Each picture is ${box}. The shape is kept, nothing is stretched${o.size.no_enlarge ? ", and small pictures stay small" : ""}.`
       : "Each picture keeps its own size.";
-    return `All are saved as <b>${name}</b> in a new folder, <b>${esc(bt.folder.name)}-converted</b>. Your originals are not touched. ${size}`;
+    return `All are saved as <b>${name}</b> in a new folder, <b translate="no">${esc(bt.folder.name)}-converted</b>. Your originals are not touched. ${size}`;
   }
   function bRefresh() {
     const f = bt.folder, ok = !!f && f.pictures > 0 && !bt.running;
@@ -1331,7 +1333,7 @@
     $("bDoneSizes").textContent = s.ok ? `${s.bytes_in_text} → ${s.bytes_out_text} · ${s.elapsed_text}` : "";
     const list = $("bProblems");
     list.hidden = !s.problems.length;
-    list.innerHTML = s.problems.map((p) => `<li><b>${esc(p.name)}</b> — ${esc(p.error)}</li>`).join("") +
+    list.innerHTML = s.problems.map((p) => `<li><b translate="no">${esc(p.name)}</b> — ${esc(p.error)}</li>`).join("") +
       (s.problems_more ? `<li>…and ${s.problems_more.toLocaleString()} more</li>` : "");
     $("bReveal").hidden = !s.out_folder;
     bShow("bDone"); bRefresh();
@@ -1356,7 +1358,7 @@
   }
   const stTall = (t) => { t.style.height = "auto"; if (t.scrollHeight) t.style.height = t.scrollHeight + 2 + "px"; };
   function stPaint() {
-    $("stashProfiles").innerHTML = st.profiles.map((p, n) => `<button class="pill" data-n="${n}" aria-pressed="${n === st.cur}">${esc(p.name || "Unnamed")}</button>`).join("");
+    $("stashProfiles").innerHTML = st.profiles.map((p, n) => `<button class="pill" translate="no" data-n="${n}" aria-pressed="${n === st.cur}">${esc(p.name || "Unnamed")}</button>`).join("");
     const only = st.profiles.length < 2;
     $("stashList").innerHTML = !st.profiles.length ? "" : `<li class="who"><label for="stashName">Profile</label><input id="stashName" value="${esc(st.profiles[st.cur].name)}" placeholder="Name" maxlength="60" spellcheck="false">` +
       `<span></span><button class="icon-btn" data-do="drop" title="${only ? "This is your only profile" : "Delete this profile"}" aria-label="Delete this profile"${only ? " disabled" : ""}><svg><use href="#i-trash"/></svg></button></li>` + st.items.map((i, n) => `<li data-n="${n}"><input value="${esc(i.label)}" placeholder="Label" aria-label="Label" maxlength="100" spellcheck="false">` +
@@ -1409,7 +1411,7 @@
   });
   $("stashProfiles").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { st.cur = +b.dataset.n; stPaint(); stSave(); } });
   $("stashNew").onclick = () => {
-    st.profiles.push({ name: `Profile ${st.profiles.length + 1}`, items: st.starters.map((label) => ({ label, value: "" })) });
+    st.profiles.push({ name: tr(`Profile ${st.profiles.length + 1}`), items: st.starters.map((label) => ({ label: tr(label), value: "" })) });
     st.cur = st.profiles.length - 1; stPaint(); stSave();
     $("stashName").focus(); $("stashName").select();
   };
@@ -1886,7 +1888,7 @@
     $("pdfWho").innerHTML = st.profiles.map((p, n) => `<option value="${n}"${!pd.sampleWho && n === st.cur ? " selected" : ""}>${esc(p.name || "Unnamed")}</option>`).join("") +
       (pd.info && pd.info.sample ? `<option value="sample"${pd.sampleWho ? " selected" : ""}>Sample</option>` : "");
     $("pdfFill").hidden = !pd.info || !pd.info.form;
-    $("pdfStash").innerHTML = have.map((i) => `<button class="pill" data-n="${items.indexOf(i)}" title="${esc(i.value)}">${esc(i.label || i.value.slice(0, 18))}</button>`).join("")
+    $("pdfStash").innerHTML = have.map((i) => `<button class="pill" ${pd.sampleWho ? "" : 'translate="no"'} data-n="${items.indexOf(i)}" title="${esc(i.value)}">${esc(i.label || i.value.slice(0, 18))}</button>`).join("")
       || `<button class="pill" data-go title="Open Stash and save your name, phone, address and more">Add details</button>`;
   }
   $("pdfStash").addEventListener("click", (e) => {
@@ -1985,7 +1987,7 @@
   }
   async function pdSample() {
     if (!pdMayReplace()) return;
-    if (pd.info && (pd.items.length || Object.keys(pd.values).length) && !confirm("Open the practice form? Changes to the open PDF that you did not save are lost.")) return;
+    if (pd.info && (pd.items.length || Object.keys(pd.values).length) && !confirm(tr("Open the practice form? Changes to the open PDF that you did not save are lost."))) return;
     setTool("pdf"); await stLoad(); pdLoad(await api.pdf_sample());
   }
   $("pdfSample").onclick = pdSample;
@@ -2123,7 +2125,7 @@
     setTimeout(() => { if (mine === chFrame && mine.classList.contains("wait")) $("chatLoad").textContent = "The chat does not open. Check your internet connection. It keeps trying."; }, 15000);
     setMode(body.dataset.mode);
   }
-  const chSend = () => { if (chFrame) chFrame.contentWindow.postMessage({ type: "digimo-toolbox", token: chWho.token, dark: chDark() }, new URL(chWho.server).origin); };
+  const chSend = () => { if (chFrame) chFrame.contentWindow.postMessage({ type: "digimo-toolbox", token: chWho.token, dark: chDark(), lang: document.documentElement.lang === "en" ? "en" : "pt" }, new URL(chWho.server).origin); };
   addEventListener("message", (e) => {
     if (!chFrame || e.source !== chFrame.contentWindow || e.origin !== new URL(chWho.server).origin || !e.data || e.data.type !== "digimo-chat") return;
     if (e.data.ready) { chSend(); chFrame.classList.remove("wait"); $("chatLoad").hidden = true; }
@@ -2158,11 +2160,20 @@
   };
   document.querySelector(".dock-tabs").addEventListener("click", (e) => { const b = e.target.closest(".dock-btn"); if (b) setMode(b.dataset.mode); });
 
+  // ---------- language ----------
+  function showLang(code) {
+    setLang(code);
+    chSend();                                               // the chat page changes its language too
+    for (const b of $("langs").children) b.setAttribute("aria-pressed", String(b.dataset.lang === code));
+  }
+  $("langs").addEventListener("click", async (e) => { const b = e.target.closest("[data-lang]"); if (b && api) showLang(await api.set_language(b.dataset.lang)); });
+
   // ---------- connect to Python (or a demo when opened in a browser) ----------
   function ready(a) {
     api = a;
     Promise.resolve(a.version()).then((v) => { $("ver").textContent = /^[0-9]/.test(v) ? "v" + v : v; });
     setTool(localStorage.getItem("bm-tool") || "move");
+    Promise.resolve(a.language(navigator.language)).then(showLang);
   }
   setTool(localStorage.getItem("bm-tool") || "move");
   if (window.pywebview && window.pywebview.api) ready(window.pywebview.api);
