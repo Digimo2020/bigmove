@@ -11,6 +11,7 @@ import plistlib
 import sys
 import threading
 import time
+import webbrowser
 
 import AppKit
 import Foundation
@@ -183,6 +184,10 @@ class Tray:
         heading("Apps")
         for id_, name, what, symbol, _ in tools.TOOLS:
             item(name, lambda id_=id_: self.open_tool(id_), symbol, what)
+        line()
+        heading(tools.MAKER)
+        for name, address, symbol, _ in tools.LINKS:
+            item(name, lambda address=address: webbrowser.open(address), symbol, address)
         line()
         item(self.title, self.open_window, "macwindow")
         item("Quit", self.quit, "power")

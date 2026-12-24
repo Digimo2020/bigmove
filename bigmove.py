@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import uuid
+import webbrowser
 
 import webview
 
@@ -19,6 +20,8 @@ import engine
 import imagebatch
 import imagetool
 import jobqueue
+import links
+import media
 import pdftool
 import settings
 import stash
@@ -27,7 +30,7 @@ import tray
 if sys.platform == "darwin":
     import tray_mac
 
-VERSION = "1.1.9"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.10"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -738,6 +741,58 @@ class Api:
         """Copy a saved detail. Returns None or an error."""
         return capture.copy_text(str(text))
 
+    # ---------- saved links tab ----------
+    def links_load(self):
+        try:
+            return {"links": links.load()}
+        except (OSError, ValueError):
+            return {"error": "Your saved links cannot be read. The file was left as it is: %s" % links.path()}
+
+    def links_save(self, rows):
+        try:
+            return {"links": links.save(rows)}
+        except ValueError as e:
+            return {"error": str(e)}
+        except OSError as e:
+            return {"error": "Could not save: %s" % e}
+
+    def link_open(self, url):
+        """Open a link in the browser. Returns None or an error."""
+        try:
+            webbrowser.open(links.address(url))
+        except ValueError as e:
+            return str(e)
+
+    # ---------- media library tab ----------
+    def media_list(self):
+        try:
+            return {"folder": media.folder(), "items": media.items()}
+        except OSError as e:
+            return {"error": "Your media folder cannot be read: %s" % (e.strerror or e)}
+
+    def media_add(self, paths):
+        """Copy files, or the media inside folders, into the library."""
+        try:
+            return media.add([str(p) for p in paths])
+        except OSError as e:
+            return {"error": "Could not add: %s" % (e.strerror or e)}
+
+    def media_add_dialog(self):
+        types = ("Media (%s)" % ";".join("*" + x for exts in media.KINDS.values() for x in exts), "All files (*.*)")
+        picked = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True, file_types=types)
+        return list(picked) if picked else None
+
+    def media_thumb(self, path):
+        """A small picture for the gallery, or None when this kind of file cannot be drawn."""
+        try:
+            return capture.thumbnail(path)
+        except Exception:
+            return None
+
+    def media_open_folder(self):
+        os.makedirs(media.folder(), exist_ok=True)
+        self._open(media.folder())
+
     def set_capture_notes(self, on):
         settings.save({"capture_notes": bool(on)})
         return bool(on)
@@ -829,6 +884,7 @@ def selftest():
                                     {"kind": "text", "x": 0, "y": .5, "size": 9, "color": "#000000", "text": "Hi"}], level="strong")
             pdf.close()
             assert made.startswith(b"%PDF"), "PDF was not written"
+            assert media.add([shot], os.path.join(t, "media"))["added"] == 1, "media library cannot add a file"
             assert "capture_folder" in settings.DEFAULTS, "settings are not packed"
             src, dst = os.path.join(t, "a", "Box"), os.path.join(t, "b")
             os.makedirs(os.path.join(src, "sub"))

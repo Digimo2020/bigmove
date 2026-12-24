@@ -119,28 +119,31 @@
     $("imgStage").classList.remove("drop-on");
     $("batchStage").classList.remove("drop-on");
     $("pdfStage").classList.remove("drop-on");
+    $("mediaList").parentNode.classList.remove("drop-on");
   }
   function dropNote(text) { $("dropNote").textContent = text; $("dropNote").hidden = !text; }
   addEventListener("dragenter", (e) => {
     // files dragged in while another tool is open: go to Shift, which takes them
     const tl = body.dataset.tool;
-    if (carriesFiles(e) && !["move", "image", "pdf", "stash"].includes(tl) && body.dataset.view === "setup") setTool("move");
+    if (carriesFiles(e) && !["move", "image", "pdf", "stash", "media", "links"].includes(tl) && body.dataset.view === "setup") setTool("move");
     if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); $("batchStage").classList.add("drop-on"); }
     if (carriesFiles(e) && tl === "pdf") { dragDepth++; $("pdfStage").classList.add("drop-on"); }
+    if (carriesFiles(e) && tl === "media") { dragDepth++; $("mediaList").parentNode.classList.add("drop-on"); }
     if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
   addEventListener("dragleave", (e) => { if (carriesFiles(e) && --dragDepth <= 0) endDrag(); });
   addEventListener("dragover", (e) => {
     if (!carriesFiles(e)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = (inSetup() || ["image", "pdf"].includes(body.dataset.tool)) ? "copy" : "none";
+    e.dataTransfer.dropEffect = (inSetup() || ["image", "pdf", "media"].includes(body.dataset.tool)) ? "copy" : "none";
     if (inSetup()) markZone(e.target.closest && e.target.closest("#toCard") ? "dst" : "src");
   });
   addEventListener("drop", (e) => { e.preventDefault(); const z = dropZone; endDrag(); dropZone = z; });
 
   window.bmDropped = async (items) => {
-    if (body.dataset.tool === "stash") return;
+    if (["stash", "links"].includes(body.dataset.tool)) return;
     if (body.dataset.tool === "image") { imgDropped(items); return; }
     if (body.dataset.tool === "pdf") { pdfDropped(items); return; }
+    if (body.dataset.tool === "media") { mdAdd(items.map((i) => i.path)); return; }
     const zone = dropZone;
     dropZone = "src";
     if (!inSetup() || !items || !items.length) return;
@@ -566,8 +569,10 @@
     { id: "image", name: "Morph", what: "Pictures", icon: "#i-image", desc: "Crop, resize, or change a picture to JPG, PNG or WebP." },
     { id: "pdf", name: "Folio", what: "PDF", icon: "#i-pdf", desc: "Make a PDF smaller, remove or separate pages, write, highlight, fill in forms, sign." },
     { id: "stash", name: "Stash", what: "Details", icon: "#i-card", desc: "Your name, phone, address and more, ready to put in a PDF." },
+    { id: "media", name: "Depot", what: "Media", icon: "#i-media", desc: "Your pictures, videos and sound in one place, on this computer." },
+    { id: "links", name: "Hub", what: "Links", icon: "#i-link", desc: "Your documents and websites, sorted in folders, one click away." },
   ];
-  const MAX_TABS = 6;
+  const MAX_TABS = 8;
 
   function setTool(id, focus) {
     if (!TOOLS.some((t) => t.id === id)) id = TOOLS[0].id;
@@ -585,6 +590,8 @@
     if (id === "image") requestAnimationFrame(imFit);
     if (id === "pdf") { requestAnimationFrame(pdFit); stLoad(); }
     if (id === "stash") stLoad();
+    if (id === "media") mdLoad();
+    if (id === "links") lkLoad();
     if (id === "move") requestAnimationFrame(drawChart);
   }
   window.bmOpenTool = (id) => setTool(id);      // the menu bar and tray open a tool directly
@@ -678,6 +685,155 @@
   $("capClip").onchange = (e) => api.set_capture_clipboard(e.target.checked);
   $("capNotes").onchange = (e) => api.set_capture_notes(e.target.checked);
   $("startupSw").onchange = (e) => api.set_startup(e.target.checked);
+  // ---------- Media library ----------
+  const md = { items: [], kind: "", thumbs: new Map(), busy: false };
+  const MD_WORD = { "": "file", picture: "picture", video: "video", audio: "sound" };
+  function mdNote(text, bad) {
+    const n = $("mediaNote");
+    n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad);
+  }
+  // Pictures are drawn only when they scroll into sight, so a big library opens at once
+  const mdEye = new IntersectionObserver((seen) => seen.forEach(async (s) => {
+    if (!s.isIntersecting) return;
+    mdEye.unobserve(s.target);
+    const path = s.target.dataset.path;
+    if (!md.thumbs.has(path)) md.thumbs.set(path, await api.media_thumb(path));
+    const url = md.thumbs.get(path);
+    if (url) { const box = s.target.querySelector(".pic-img"); box.style.backgroundImage = `url('${url}')`; box.innerHTML = ""; }
+  }), { rootMargin: "200px" });
+  function mdPaint() {
+    const list = md.items.filter((i) => !md.kind || i.kind === md.kind);
+    $("mediaCount").textContent = list.length ? plural(list.length, MD_WORD[md.kind]) : "";
+    mdEye.disconnect();
+    $("mediaList").innerHTML = list.map((i) =>
+      `<button class="pic" data-path="${esc(i.path)}" data-kind="${i.kind}" title="Open ${esc(i.name)} (${bytes(i.bytes)})">` +
+      `<span class="pic-img"><svg><use href="#${{ picture: "i-image", video: "i-play", audio: "i-sound" }[i.kind]}"/></svg></span>` +
+      `<span class="pic-name">${esc(i.name)}</span></button>`).join("")
+      || `<p class="empty">${md.items.length ? "Empty" : "Drop pictures, videos or sound here, or click Add."}</p>`;
+    $("mediaList").querySelectorAll('[data-kind="picture"]').forEach((b) => mdEye.observe(b));
+  }
+  async function mdLoad() {
+    if (!api || !api.media_list) { mdPaint(); return; }
+    const r = await api.media_list();
+    if (r.error) { mdNote(r.error, true); return; }
+    md.items = r.items;
+    mdPaint();
+  }
+  async function mdAdd(paths) {
+    if (md.busy || !paths || !paths.length) return;
+    md.busy = true;
+    $("mediaAdd").disabled = true;
+    mdNote("Adding…");
+    try {
+      const r = await api.media_add(paths);
+      if (r.error) { mdNote(r.error, true); return; }
+      const skipped = r.skipped.slice(0, 3).map((s) => `${s.name} (${s.why})`).join(", ");
+      mdNote([r.added ? `Added ${plural(r.added, "file")}.` : "", r.same ? `${plural(r.same, "file")} already here.` : "",
+        r.skipped.length ? `Not added: ${skipped}${r.skipped.length > 3 ? ` and ${r.skipped.length - 3} more` : ""}.` : ""]
+        .filter(Boolean).join(" ") || "No pictures, videos or sound in there.", !!r.skipped.length);
+      await mdLoad();
+    } finally {
+      md.busy = false;
+      $("mediaAdd").disabled = false;
+    }
+  }
+  $("mediaAdd").onclick = async () => mdAdd(await api.media_add_dialog());
+  $("mediaFolder").onclick = () => api.media_open_folder();
+  $("mediaList").addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) api.open_file(b.dataset.path); });
+  $("mediaKind").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    md.kind = b.dataset.k;
+    $("mediaKind").querySelectorAll("button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    mdPaint();
+  });
+
+  // ---------- Saved links ----------
+  const lk = { links: [], folder: null, editing: null, ok: false };      // folder null = all, "" = without a folder
+  function lkNote(text, bad, undo) {
+    const n = $("linkNote");
+    n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad);
+    if (undo) { const b = document.createElement("button"); b.className = "link-btn"; b.textContent = "Undo"; b.onclick = undo; n.append(" ", b); }
+  }
+  const lkHost = (url) => url.replace(/^(https?:\/\/|mailto:)(www\.)?/i, "").replace(/\/$/, "");
+  function lkPaint() {
+    const folders = [...new Set(lk.links.map((l) => l.folder))].sort((a, b) => (!a) - (!b) || a.localeCompare(b));
+    if (lk.folder !== null && !folders.includes(lk.folder)) lk.folder = null;
+    const named = folders.filter(Boolean);
+    $("linkFolders").innerHTML = !named.length ? "" : [null, ...folders].map((f) =>
+      `<button class="pill" aria-pressed="${f === lk.folder}" ${f === null ? "" : `data-f="${esc(f)}"`}>${f === null ? "All" : esc(f || "Other")}</button>`).join("");
+    $("linkFolderList").innerHTML = named.map((f) => `<option value="${esc(f)}"></option>`).join("");
+    const words = $("linkFind").value.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = lk.links.map((l, i) => ({ ...l, i }))
+      .filter((l) => (lk.folder === null || l.folder === lk.folder) && words.every((w) => `${l.name} ${l.url} ${l.folder}`.toLowerCase().includes(w)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    $("linkList").innerHTML = list.map((l) =>
+      `<li data-i="${l.i}"><button class="link-go" data-do="open" title="Open ${esc(l.url)}"><svg><use href="#i-link"/></svg><b>${esc(l.name)}</b>` +
+      `<span class="muted">${esc(lkHost(l.url))}</span>${lk.folder === null && l.folder ? `<span class="tag">${esc(l.folder)}</span>` : ""}</button>` +
+      [["copy", "Copy", "i-copy"], ["edit", "Edit", "i-edit"], ["delete", "Delete", "i-trash"]].map(([d, t, ico]) =>
+        `<button class="icon-btn" data-do="${d}" title="${t}" aria-label="${t} ${esc(l.name)}"><svg><use href="#${ico}"/></svg></button>`).join("") + `</li>`).join("")
+      || `<li class="empty">${lk.links.length ? "Nothing found." : "Click Add to save your first link."}</li>`;
+  }
+  async function lkLoad() {
+    if (!api || !api.links_load) { lkPaint(); return; }
+    const r = await api.links_load();
+    lk.ok = !r.error;
+    $("linkAdd").disabled = !lk.ok;
+    if (r.error) { lkNote(r.error, true); return; }
+    lk.links = r.links;
+    lkPaint();
+  }
+  async function lkSave(rows) {
+    const r = await api.links_save(rows);
+    if (r.error) { lkNote(r.error, true); return false; }
+    lk.links = r.links;
+    lkPaint();
+    return true;
+  }
+  function lkForm(i) {                             // i: the link to change, or null for a new one
+    const l = i === null ? { url: "", name: "", folder: lk.folder || "" } : lk.links[i];
+    lk.editing = i;
+    $("linkUrl").value = l.url; $("linkName").value = l.name; $("linkFolder").value = l.folder;
+    $("linkForm").hidden = false;
+    lkNote("");
+    $("linkUrl").focus();
+  }
+  const lkClose = () => { $("linkForm").hidden = true; $("linkAdd").focus(); };
+  $("linkAdd").onclick = () => lkForm(null);
+  $("linkCancel").onclick = lkClose;
+  $("linkForm").addEventListener("keydown", (e) => { if (e.key === "Escape") lkClose(); });
+  $("linkForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = $("linkUrl").value.trim(), folder = $("linkFolder").value.trim();
+    const row = { url, name: $("linkName").value.trim() || lkHost(url), folder };
+    const rows = lk.links.slice();
+    if (lk.editing === null) rows.push(row); else rows[lk.editing] = row;
+    if (!await lkSave(rows)) { $("linkUrl").focus(); return; }
+    lkNote(`Saved “${row.name}”.`);
+    if (lk.folder !== null && lk.folder !== folder) lk.folder = folder;      // show where it went
+    $("linkFind").value = "";
+    lkPaint(); lkClose();
+  });
+  $("linkFind").addEventListener("input", lkPaint);
+  $("linkFolders").addEventListener("click", (e) => {
+    const b = e.target.closest(".pill");
+    if (b) { lk.folder = "f" in b.dataset ? b.dataset.f : null; lkPaint(); }
+  });
+  $("linkList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-do]");
+    if (!b) return;
+    const i = +b.closest("li").dataset.i, l = lk.links[i];
+    if (b.dataset.do === "open") { const bad = await api.link_open(l.url); if (bad) lkNote(bad, true); }
+    if (b.dataset.do === "copy") { const bad = await api.copy_text(l.url); lkNote(bad ? "Not copied: " + bad : "Copied.", !!bad); }
+    if (b.dataset.do === "edit") lkForm(i);
+    if (b.dataset.do === "delete") {
+      $("linkForm").hidden = true;                 // the numbers of the links change
+      if (await lkSave(lk.links.filter((_, n) => n !== i))) {
+        lkNote(`Deleted “${l.name}”.`, false, async () => { if (await lkSave([...lk.links, l])) lkNote(""); });
+      }
+    }
+  });
+
   // ---------- Color picker tool ----------
   const col = { now: null, saved: [], recent: [], busy: false, timer: null };
   const hexOk = (h) => /^#[0-9A-F]{6}$/i.test(h);

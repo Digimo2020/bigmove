@@ -32,6 +32,10 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M15 9V6.2A2.2 2.2 0 0 0 12.8 4H6.2A2.2 2.2 0 0 0 4 6.2v6.6A2.2 2.2 0 0 0 6.2 15H9"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.1 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></symbol>
+  <symbol id="i-media" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="13" rx="2.5"/><path d="M7 4h11a3 3 0 0 1 3 3v9"/><path d="m8.5 10.8 4.6 2.7-4.6 2.7z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="2.5"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 12h6M9 16h4"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -485,6 +489,28 @@
      <div class="stash-bar"><div class="pills" id="stashProfiles" role="group" aria-label="Profiles"></div><button class="btn" id="stashNew" title="Add a profile, for another person or company"><svg><use href="#i-plus"/></svg>Profile</button></div>
      <ul class="card stash-list" id="stashList"></ul>
      <div class="foot"><span class="stash-safe">Kept on this computer only. Not for passwords.</span><button class="btn" id="stashTry" title="Open the practice form in Folio and fill it with this profile">Sample</button><button class="primary" id="stashAdd" title="Add another detail to this profile"><svg><use href="#i-plus"/></svg>Add</button></div>
+    </section>
+    <!-- Media library -->
+    <section class="view view-media" aria-labelledby="mediaTitle">
+     <h1 id="mediaTitle" class="sr-only">Depot</h1>
+     <div class="media-bar"><div class="seg" id="mediaKind" role="group" aria-label="Show"><button class="on" data-k="" aria-pressed="true">All</button><button data-k="picture" aria-pressed="false">Pictures</button><button data-k="video" aria-pressed="false">Videos</button><button data-k="audio" aria-pressed="false">Audio</button></div><span class="muted" id="mediaCount"></span></div>
+     <p class="cap-note" id="mediaNote" role="status" hidden></p>
+     <div class="card media-card"><div class="recent" id="mediaList"></div></div>
+     <div class="foot"><span class="stash-safe">Copies, kept on this computer only.</span><button class="btn" id="mediaFolder" title="Open the folder with all your media"><svg><use href="#i-open"/></svg>Folder</button><button class="primary" id="mediaAdd" title="Copy pictures, videos or sound into Depot. The originals stay where they are."><svg><use href="#i-plus"/></svg>Add</button></div>
+    </section>
+    <!-- Saved links -->
+    <section class="view view-links" aria-labelledby="linksTitle">
+     <h1 id="linksTitle" class="sr-only">Hub</h1>
+     <div class="stash-bar"><div class="pills" id="linkFolders" role="group" aria-label="Folders"></div><input type="search" id="linkFind" placeholder="Search" aria-label="Search your links" autocomplete="off" spellcheck="false"></div>
+     <p class="cap-note" id="linkNote" role="status" hidden></p>
+     <form class="card link-form" id="linkForm" hidden novalidate>
+      <label>Link<input id="linkUrl" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="https://"></label>
+      <label>Name<input id="linkName" autocomplete="off"></label>
+      <label>Folder<input id="linkFolder" list="linkFolderList" autocomplete="off"></label><datalist id="linkFolderList"></datalist>
+      <div class="link-form-foot"><button type="button" class="btn" id="linkCancel">Cancel</button><button type="submit" class="btn" id="linkSave">Save</button></div>
+     </form>
+     <ul class="card link-list" id="linkList"></ul>
+     <div class="foot"><span class="stash-safe">Kept on this computer only.</span><button class="primary" id="linkAdd"><svg><use href="#i-plus"/></svg>Add</button></div>
     </section>
   </main>
 </div>
