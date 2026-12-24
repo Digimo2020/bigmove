@@ -4,9 +4,12 @@ Works on Windows and Mac. Start it with:  python bigmove.py
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import uuid
 
 import webview
 
@@ -18,12 +21,13 @@ import imagetool
 import jobqueue
 import pdftool
 import settings
+import stash
 import tray
 
 if sys.platform == "darwin":
     import tray_mac
 
-VERSION = "1.1.6"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.1.8"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -545,7 +549,7 @@ class Api:
         if old:
             old.close()
         return {"name": os.path.basename(path), "path": path, "signed": pdf.signed,
-                "bytes_text": imagetool.human_size(len(pdf.data)),
+                "bytes_text": imagetool.human_size(len(pdf.data)), "form": pdf.form,
                 "pages": [{"w": w, "h": h} for w, h in pdf.sizes]}
 
     def pdf_open_dialog(self):
@@ -577,39 +581,162 @@ class Api:
         except Exception:
             return {"error": "That picture cannot be opened. Try a PNG or JPG."}
 
-    def pdf_sign(self, url):
-        """The signature that was drawn in the window."""
+    def pdf_sign(self, url, trim=True):
+        """The signature that was drawn in the window (or words the PDF fonts cannot write)."""
         try:
-            return self._pdf_stamp(pdftool.picture_from_url(url))
+            return self._pdf_stamp(pdftool.picture_from_url(url, trim))
         except Exception as e:
             return {"error": str(e)}
 
-    def pdf_save(self, opts):
-        """Save as NEW files next to the original. what: "save" (one PDF), "extract" (only the
-        given pages) or "split" (every page its own PDF, in a new folder)."""
+    def pdf_fields(self, index):
+        """The boxes of a form on one page."""
         try:
-            pdf, what = self._pdf, opts.get("what") or "save"
+            return self._pdf.fields(int(index))
+        except Exception:
+            return []
+
+    def pdf_line(self, index, x, y):
+        """The line of text that was clicked, or an error, or None when there is no text."""
+        try:
+            return self._pdf.line(int(index), float(x), float(y))
+        except ValueError as e:
+            return {"error": str(e)}
+        except Exception:
+            return {"error": "This text cannot be edited."}
+
+    def pdf_take_out(self, spots):
+        """The lines that are being written again: take them out of the page. Returns None or an error."""
+        try:
+            self._pdf.take_out([(int(p), float(x), float(y)) for p, x, y in spots])
+        except Exception:
+            return "This text cannot be edited."
+
+    def pdf_sample(self):
+        """Open a fresh copy of the practice form. It is a normal file in the temporary folder, so
+        every button works on it."""
+        path = os.path.join(tempfile.mkdtemp(prefix="digimo-"), "Sample form.pdf")
+        shutil.copyfile(resource("ui", "sample-form.pdf"), path)
+        return dict(self.pdf_open(path), sample=True)
+
+    def _pdf_write(self, data):
+        """Put these bytes in the file that was opened. Written next to it first and then swapped
+        in, so the file is never half written. Returns None or an error."""
+        pdf = self._pdf
+        path = os.path.realpath(pdf.path)
+        try:
+            with open(path, "rb") as f:
+                changed = f.read() != pdf.disk
+        except FileNotFoundError:
+            return "The original file was moved or deleted. Use Export to save a new file."
+        if changed:
+            return "Another program changed this file after you opened it. Use Export so nothing is lost."
+        tmp = "%s.%s.new" % (path, uuid.uuid4().hex[:8])
+        try:
+            with open(tmp, "xb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            shutil.copymode(path, tmp)
+            os.replace(tmp, path)
+        except OSError:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return "The original could not be changed. It may be open in another program or protected. Use Export to save a new file."
+        pdf.disk = data
+
+    def pdf_restore(self):
+        """Put the original back, as it was when it was opened. Returns None or an error."""
+        return self._pdf_write(self._pdf.data) if self._pdf else "Open a PDF first."
+
+    def _pdf_export_path(self):
+        """Ask where the new PDF goes. None when the user cancels."""
+        pdf = self._pdf
+        folder = os.path.dirname(pdf.path)
+        if folder.startswith(os.path.realpath(tempfile.gettempdir())) or folder.startswith(tempfile.gettempdir()):
+            folder = os.path.expanduser("~")                  # the practice form lives in a temporary folder
+        result = self._window.create_file_dialog(webview.FileDialog.SAVE, directory=folder,
+                                                 save_filename=pdf.stem + "-edited.pdf", file_types=("PDF (*.pdf)",))
+        path = result[0] if isinstance(result, (list, tuple)) and result else result
+        return path or None
+
+    def pdf_save(self, opts):
+        """what: "save" (change the original), "export" (a new PDF, the user picks where), "extract"
+        (only the given pages, next to the original) or "split" (every page its own PDF, in a new
+        folder)."""
+        try:
+            pdf, what = self._pdf, opts.get("what")
             if pdf is None:
                 return {"error": "Open a PDF first."}
+            if what not in ("save", "export", "extract", "split"):
+                return {"error": "Unknown way to save."}
+            target = None
+            if what == "export":
+                target = self._pdf_export_path()
+                if not target:
+                    return {"cancelled": True}
+                if os.path.exists(target) and os.path.samefile(target, pdf.path):
+                    what = "save"                             # the original was picked: same rules as Save
+            if what == "save" and pdf.signed:
+                return {"error": "This PDF has a digital signature, and changing the file would remove it. Use Export to make a new file."}
             pages, level = opts.get("pages"), opts.get("level")
-            stamps = [dict(s, image=self._stamps[s["id"]]) for s in opts.get("stamps") or []]
-            data = pdf.build(pages, stamps, level)
-            untouched = what == "save" and not stamps and len(pages) == len(pdf.sizes)
+            items = [dict(s, image=self._stamps[s["id"]]) if s.get("kind", "image") == "image" else s
+                     for s in opts.get("items") or []]
+            values = {str(k): str(v) for k, v in (opts.get("values") or {}).items()}
+            data = pdf.build(pages, items, level, values)
+            untouched = what in ("save", "export") and not items and not values and pdf.base is pdf.data \
+                and len(pages) == len(pdf.sizes)
             if untouched and len(data) >= len(pdf.data):
-                return {"same": True}
+                data = pdf.data                               # nothing to gain: keep it exactly as it was
+                if what == "save" and pdf.disk == data:
+                    return {"same": True}
             folder = os.path.dirname(pdf.path)
-            if not os.access(folder, os.W_OK):
+            if what in ("extract", "split") and not os.access(folder, os.W_OK):
                 folder = os.path.join(capture.pictures_folder(), "Digimo Toolbox PDF")
                 os.makedirs(folder, exist_ok=True)
-            if what == "split":
+            count = len(pages)
+            if what == "save":
+                error, path = self._pdf_write(data), pdf.path
+                if error:
+                    return {"error": error}
+            elif what == "export":
+                if target.lower().endswith(".pdf"):
+                    path = target                             # the system's own window asked before replacing a file
+                    tmp = "%s.%s.new" % (path, uuid.uuid4().hex[:8])
+                    with open(tmp, "xb") as f:
+                        f.write(data)
+                    os.replace(tmp, path)
+                else:
+                    path = imagetool.write_new(data, os.path.dirname(target), os.path.basename(target), ".pdf")
+            elif what == "split":
                 path, count = pdftool.split(data, folder, pdf.stem)
             else:
-                suffix = "-extract" if what == "extract" else "-edited"
-                path, count = imagetool.write_new(data, folder, pdf.stem + suffix, ".pdf"), len(pages)
-            return {"path": path, "name": os.path.basename(path), "count": count,
+                path = imagetool.write_new(data, folder, pdf.stem + "-extract", ".pdf")
+            return {"path": path, "name": os.path.basename(path), "count": count, "original": what == "save",
                     "before_text": imagetool.human_size(len(pdf.data)), "after_text": imagetool.human_size(len(data))}
         except Exception as e:
             return {"error": "Could not save: %s" % e}
+
+    # ---------- saved details tab ----------
+    STASH_ERROR = "Your saved details cannot be read. The file was left as it is: %s"
+
+    def stash_load(self):
+        try:
+            return dict(stash.load(), starters=stash.STARTERS)
+        except (OSError, ValueError):
+            return {"error": self.STASH_ERROR % stash.path()}
+
+    def stash_save(self, data):
+        try:
+            stash.save(data)
+            return {}
+        except ValueError:
+            return {"error": self.STASH_ERROR % stash.path()}
+        except OSError as e:
+            return {"error": "Could not save: %s" % e}
+
+    def copy_text(self, text):
+        """Copy a saved detail. Returns None or an error."""
+        return capture.copy_text(str(text))
 
     def set_capture_notes(self, on):
         settings.save({"capture_notes": bool(on)})
@@ -698,7 +825,8 @@ def selftest():
             pic.save(sheet, "PDF")
             pdf = pdftool.Pdf(sheet)
             assert pdf.draw(0, 60).startswith("data:image/jpeg"), "PDF page was not drawn"
-            made = pdf.build(stamps=[{"image": pic, "page": None, "x": 0, "y": 0, "w": .5}], level="strong")
+            made = pdf.build(items=[{"image": pic, "page": None, "x": 0, "y": 0, "w": .5},
+                                    {"kind": "text", "x": 0, "y": .5, "size": 9, "color": "#000000", "text": "Hi"}], level="strong")
             pdf.close()
             assert made.startswith(b"%PDF"), "PDF was not written"
             assert "capture_folder" in settings.DEFAULTS, "settings are not packed"

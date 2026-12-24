@@ -124,7 +124,7 @@
   addEventListener("dragenter", (e) => {
     // files dragged in while another tool is open: go to Shift, which takes them
     const tl = body.dataset.tool;
-    if (carriesFiles(e) && !["move", "image", "pdf"].includes(tl) && body.dataset.view === "setup") setTool("move");
+    if (carriesFiles(e) && !["move", "image", "pdf", "stash"].includes(tl) && body.dataset.view === "setup") setTool("move");
     if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); $("batchStage").classList.add("drop-on"); }
     if (carriesFiles(e) && tl === "pdf") { dragDepth++; $("pdfStage").classList.add("drop-on"); }
     if (carriesFiles(e) && inSetup()) { dragDepth++; body.classList.add("dragging"); } });
@@ -138,6 +138,7 @@
   addEventListener("drop", (e) => { e.preventDefault(); const z = dropZone; endDrag(); dropZone = z; });
 
   window.bmDropped = async (items) => {
+    if (body.dataset.tool === "stash") return;
     if (body.dataset.tool === "image") { imgDropped(items); return; }
     if (body.dataset.tool === "pdf") { pdfDropped(items); return; }
     const zone = dropZone;
@@ -563,9 +564,10 @@
     { id: "capture", name: "Snap", what: "Screen", icon: "#i-camera", desc: "Full screen or a box you drag. Saved and copied." },
     { id: "color", name: "Hue", what: "Colors", icon: "#i-pipette", desc: "Pick any color on screen. Codes, matches, saved colors." },
     { id: "image", name: "Morph", what: "Pictures", icon: "#i-image", desc: "Crop, resize, or change a picture to JPG, PNG or WebP." },
-    { id: "pdf", name: "Folio", what: "PDF", icon: "#i-pdf", desc: "Make a PDF smaller, remove or separate pages, add a signature or logo." },
+    { id: "pdf", name: "Folio", what: "PDF", icon: "#i-pdf", desc: "Make a PDF smaller, remove or separate pages, write, highlight, fill in forms, sign." },
+    { id: "stash", name: "Stash", what: "Details", icon: "#i-card", desc: "Your name, phone, address and more, ready to put in a PDF." },
   ];
-  const MAX_TABS = 5;
+  const MAX_TABS = 6;
 
   function setTool(id, focus) {
     if (!TOOLS.some((t) => t.id === id)) id = TOOLS[0].id;
@@ -581,7 +583,8 @@
     if (id === "capture") capRefresh();
     if (id === "color") colRefresh();
     if (id === "image") requestAnimationFrame(imFit);
-    if (id === "pdf") requestAnimationFrame(pdFit);
+    if (id === "pdf") { requestAnimationFrame(pdFit); stLoad(); }
+    if (id === "stash") stLoad();
     if (id === "move") requestAnimationFrame(drawChart);
   }
   window.bmOpenTool = (id) => setTool(id);      // the menu bar and tray open a tool directly
@@ -1184,9 +1187,84 @@
   bRefresh();
   setImgMode("one");
 
+  // ---------- Saved details ----------
+  // Profiles, one for each person or company. st.items is always the list of the chosen one.
+  const st = { profiles: [], cur: 0, starters: [], timer: null, noteTimer: null, broken: false, get items() { return this.profiles[this.cur] ? this.profiles[this.cur].items : []; } };
+  function stNote(text, bad, undo) {
+    const n = $("stashNote");
+    n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad);
+    if (undo) { const b = document.createElement("button"); b.className = "link-btn"; b.textContent = "Undo"; b.onclick = () => { stNote(""); undo(); }; n.append(" ", b); }
+    clearTimeout(st.noteTimer);
+    if (text && !bad) st.noteTimer = setTimeout(() => { n.hidden = true; }, undo ? 12000 : 2500);
+  }
+  const stTall = (t) => { t.style.height = "auto"; if (t.scrollHeight) t.style.height = t.scrollHeight + 2 + "px"; };
+  function stPaint() {
+    $("stashProfiles").innerHTML = st.profiles.map((p, n) => `<button class="pill" data-n="${n}" aria-pressed="${n === st.cur}">${esc(p.name || "Unnamed")}</button>`).join("");
+    const only = st.profiles.length < 2;
+    $("stashList").innerHTML = !st.profiles.length ? "" : `<li class="who"><label for="stashName">Profile</label><input id="stashName" value="${esc(st.profiles[st.cur].name)}" placeholder="Name" maxlength="60" spellcheck="false">` +
+      `<span></span><button class="icon-btn" data-do="drop" title="${only ? "This is your only profile" : "Delete this profile"}" aria-label="Delete this profile"${only ? " disabled" : ""}><svg><use href="#i-trash"/></svg></button></li>` + st.items.map((i, n) => `<li data-n="${n}"><input value="${esc(i.label)}" placeholder="Label" aria-label="Label" maxlength="100" spellcheck="false">` +
+      `<textarea rows="1" placeholder="Empty" aria-label="${esc(i.label || "Detail")}" spellcheck="false">${esc(i.value)}</textarea>` +
+      `<button class="icon-btn" data-do="copy" title="Copy" aria-label="Copy"><svg><use href="#i-copy"/></svg></button>` +
+      `<button class="icon-btn" data-do="delete" title="Delete" aria-label="Delete"><svg><use href="#i-trash"/></svg></button></li>`).join("");
+    $("stashList").querySelectorAll("textarea").forEach(stTall);
+  }
+  async function stLoad() {
+    if (!api || !api.stash_load) return;
+    if (!st.ready) {                         // once is enough: after that this window has the newest version
+      const r = await api.stash_load();
+      if (st.ready) return;
+      st.broken = !!r.error; for (const id of ["stashAdd", "stashNew", "stashTry"]) $(id).disabled = st.broken;
+      if (r.error) stNote(r.error, true); else { st.profiles = r.profiles; st.cur = r.current; st.starters = r.starters; st.ready = true; }
+    }
+    stPaint(); pdPills();
+  }
+  async function stSave() {
+    clearTimeout(st.timer); st.timer = null;
+    if (st.broken) return;
+    const r = await api.stash_save({ current: st.cur, profiles: st.profiles });
+    if (r.error) stNote(r.error, true);
+    pdPills();
+  }
+  const stSoon = () => { clearTimeout(st.timer); st.timer = setTimeout(stSave, 400); };
+  $("stashList").addEventListener("input", (e) => {
+    if (e.target.id === "stashName") {
+      st.profiles[st.cur].name = e.target.value;
+      $("stashProfiles").children[st.cur].textContent = e.target.value || "Unnamed";
+      stSoon(); return;
+    }
+    const i = st.items[e.target.closest("li").dataset.n];
+    if (e.target.tagName === "INPUT") i.label = e.target.value; else { i.value = e.target.value; stTall(e.target); }
+    stSoon();
+  });
+  $("stashList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-do]");
+    if (!b) return;
+    if (b.dataset.do === "drop") {
+      const at = st.cur, gone = st.profiles.splice(at, 1)[0];
+      st.cur = Math.max(0, at - 1); stPaint(); stSave();
+      stNote(`Deleted the profile ${gone.name || "Unnamed"}.`, false, () => { st.profiles.splice(at, 0, gone); st.cur = at; stPaint(); stSave(); });
+      return;
+    }
+    const n = +b.closest("li").dataset.n, list = st.items, i = list[n];
+    if (b.dataset.do === "copy") { if (i.value) { const err = await api.copy_text(i.value); stNote(err ? "Could not copy: " + err : "Copied", !!err); } return; }
+    list.splice(n, 1); stPaint(); stSave();
+    stNote(`Deleted ${i.label || "it"}.`, false, () => { list.splice(n, 0, i); stPaint(); stSave(); });
+  });
+  $("stashProfiles").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { st.cur = +b.dataset.n; stPaint(); stSave(); } });
+  $("stashNew").onclick = () => {
+    st.profiles.push({ name: `Profile ${st.profiles.length + 1}`, items: st.starters.map((label) => ({ label, value: "" })) });
+    st.cur = st.profiles.length - 1; stPaint(); stSave();
+    $("stashName").focus(); $("stashName").select();
+  };
+  $("stashAdd").onclick = () => {
+    st.items.push({ label: "", value: "" }); stPaint();
+    const last = $("stashList").lastElementChild; last.scrollIntoView({ block: "nearest" }); last.querySelector("input").focus();
+  };
+  addEventListener("blur", () => { if (st.timer) stSave(); });
+
   // ---------- PDF tool ----------
   // Pages keep their number from the opened file (i). Deleted ones are only marked until Save.
-  const pd = { info: null, pages: [], cur: 0, undo: [], stamps: [], on: null, level: "medium", busy: false, timer: null, run: 0, seen: null };
+  const pd = { info: null, pages: [], cur: 0, undo: [], items: [], values: {}, on: null, field: null, mode: "", filled: {}, sampleWho: false, level: "", busy: false, timer: null, run: 0, seen: null };
   const pdLeft = () => pd.pages.filter((p) => !p.gone);
   const pdPicked = () => { const t = pdLeft().filter((p) => p.tick); return t.length ? t : pdLeft().filter((p) => p.i === pd.cur); };
   function pdNote(text, bad, path) {
@@ -1203,9 +1281,13 @@
   function pdLoad(r) {
     if (!r) return;
     if (r.error) { pdNote(r.error, true); return; }
-    Object.assign(pd, { info: r, pages: r.pages.map((s, i) => ({ i, w: s.w, h: s.h, tick: false, gone: false })), cur: 0, undo: [], stamps: [], on: null });
-    $("pdfSteps").disabled = false; $("pdfDrop").hidden = true; $("pdfPage").hidden = false; $("pdfThumbs").hidden = false;
-    pdNote(r.signed ? "This PDF has a digital signature. A new copy will not keep it." : "");
+    Object.assign(pd, { info: r, pages: r.pages.map((s, i) => ({ i, w: s.w, h: s.h, tick: false, gone: false })), cur: 0, undo: [], items: [], values: {}, filled: {}, on: null, field: null, saved: false });
+    $("pdfFields").innerHTML = "";                       // the boxes of the PDF that was open before
+    pd.sampleWho = !!r.sample && !st.items.some((i) => i.value.trim());
+    pdMode(""); pdPills();
+    $("pdfSteps").disabled = false; $("pdfDrop").hidden = true; $("pdfPage").hidden = false; $("pdfThumbs").hidden = false; $("pdfZoom").hidden = false;
+    pdNote(r.signed ? "This PDF has a digital signature. A new copy will not keep it."
+      : r.sample ? "This is a practice form. Choose a profile to fill it in." : r.form ? "This PDF is a form. Choose a profile to fill it in." : "");
     pdThumbs(); pdShow(0);
   }
   function pdThumbs() {
@@ -1234,15 +1316,18 @@
     $("pdfUndo").disabled = !pd.undo.length;
     $("pdfDelete").disabled = pdPicked().length >= left.length;
     $("pdfSplit").disabled = left.length < 2;
-    $("pdfSave").disabled = pd.busy || (!pd.level && !pd.stamps.length && left.length === pd.pages.length);
+    $("pdfSave").disabled = pd.busy || (!pd.saved && !pd.level && !pd.items.length && !Object.keys(pd.values).length && left.length === pd.pages.length);
+    $("pdfExport").disabled = pd.busy;
     $("pdfInfo").textContent = pd.info ? `${pd.info.name} · ${pd.info.bytes_text}` : "";
   }
   async function pdShow(i) {
+    pdSelect(null);
     pd.cur = i;
     const run = ++pd.run, img = $("pdfPrev");
     img.alt = "Page " + (i + 1);
     if (pd.pages[i].thumb) img.src = pd.pages[i].thumb; else img.removeAttribute("src");
-    pdFit(); pdMark();
+    $("pdfStage").scrollTop = 0;
+    pdFit(); pdPaint(); pdFields();
     const t = document.querySelector(`.thumb[data-i="${i}"]`);
     if (t) {                                  // sideways only: the window itself must not jump
       const row = $("pdfThumbs"), a = t.offsetLeft - row.offsetLeft, b = a + t.offsetWidth;
@@ -1256,67 +1341,383 @@
     if (!pd.info) return;
     const st = $("pdfStage"), p = pd.pages[pd.cur], sw = st.clientWidth - 28, sh = st.clientHeight - 28;
     if (sw < 40 || sh < 40) return;
-    const k = Math.min(sw / p.w, sh / p.h);
+    const k = pd.zoom ? Math.max(sw / p.w, 1.1) : Math.min(sw / p.w, sh / p.h);
     $("pdfPage").style.width = p.w * k + "px"; $("pdfPage").style.height = p.h * k + "px";
-    pdPaint();
+    document.querySelectorAll(".stamp[data-id]").forEach((el) => { const s = pdStampOf(el); if (s) pdStyle(el, s); });      // not drawn again: someone may be typing
+    pdPlace();
   }
   new ResizeObserver(pdFit).observe($("pdfStage"));
+  $("pdfZoom").onclick = () => {
+    const st = $("pdfStage");
+    pd.zoom = !pd.zoom; $("pdfZoom").setAttribute("aria-pressed", String(pd.zoom)); st.classList.toggle("zoomed", pd.zoom);
+    pdFit();
+    const at = pdEl(pd.on);
+    if (at) at.scrollIntoView({ block: "center", inline: "nearest" }); else st.scrollTop = 0;
+  };
 
-  // --- signature and logo: x, y and w are parts of the page, so they fit any size ---
-  function pdHold(s) {                       // keep it whole and on the page
-    const p = pd.pages[pd.cur], tall = (w) => w * p.w / s.ratio / p.h;
-    s.w = clampN(s.w, 0.03, Math.min(1, s.ratio * p.h / p.w));
-    s.x = clampN(s.x, 0, 1 - s.w); s.y = clampN(s.y, 0, Math.max(0, 1 - tall(s.w)));
+  // --- things on the page: signature, logo, text and highlights ---
+  // x, y, w and h are parts of the page, so they fit any size. The y of a text is the bottom of its
+  // first line of letters; its size is in points, like in the PDF.
+  const FACES = { sans: "Helvetica, Arial, sans-serif", serif: "'Times New Roman', Times, serif", mono: "'Courier New', Courier, monospace" };
+  const INKS = { text: { "#000000": "Black", "#1d4ed8": "Blue", "#c81e1e": "Red" }, mark: { "#ffe14d": "Yellow", "#a5f08a": "Green", "#ffb3d1": "Pink" } };
+  const pdScale = () => $("pdfPage").clientWidth / pd.pages[pd.cur].w;        // points to pixels
+  const faceOf = (s, size) => `${s.italic ? "italic " : ""}${s.bold ? "bold " : ""}${size}px ${FACES[s.font] || FACES.sans}`;
+  const measure = document.createElement("canvas").getContext("2d");
+  function rise(s) {                         // from the top of a line down to the bottom of its letters
+    measure.font = faceOf(s, 100);
+    const m = measure.measureText("x"), up = m.fontBoundingBoxAscent / 100, down = m.fontBoundingBoxDescent / 100;
+    return (1.2 - up - down) / 2 + up;
   }
-  function pdPaint(focus) {
-    $("pdfStamps").innerHTML = pd.stamps.filter((s) => s.page === null || s.page === pd.cur).map((s) =>
-      `<div class="stamp${s === pd.on ? " on" : ""}" data-id="${s.id}" tabindex="0" role="img" aria-label="${s.kind}. Arrow keys move it, Delete removes it." ` +
-      `style="left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%"><img src="${s.preview}" alt="" draggable="false"><i></i><button title="Remove" aria-label="Remove"><svg><use href="#i-x"/></svg></button></div>`).join("");
-    $("pdfAllRow").hidden = !pd.on; $("pdfAll").checked = !!pd.on && pd.on.page === null;
-    if (focus && pd.on) { const el = document.querySelector(`.stamp[data-id="${pd.on.id}"]`); if (el) el.focus({ preventScroll: true }); }
+  function pdHold(s) {                       // keep it whole and on the page
+    const p = pd.pages[pd.cur];
+    if (s.kind === "text") { s.x = clampN(s.x, 0, 0.98); s.y = clampN(s.y, s.size * 0.7 / p.h, 1); return; }
+    if (s.kind === "mark") { s.w = clampN(s.w, 0.005, 1); s.h = clampN(s.h, 0.003, 1); } else {
+      s.w = clampN(s.w, 0.03, Math.min(1, s.ratio * p.h / p.w)); s.h = s.w * p.w / s.ratio / p.h;
+    }
+    s.x = clampN(s.x, 0, 1 - s.w); s.y = clampN(s.y, 0, Math.max(0, 1 - s.h));
+  }
+  function pdStyle(el, s) {
+    const st = el.style, p = pd.pages[pd.cur];
+    st.left = s.x * 100 + "%";
+    if (s.kind === "text") {
+      st.top = (s.y - rise(s) * s.size / p.h) * 100 + "%";
+      st.font = faceOf(s, s.size * pdScale()); st.lineHeight = 1.2; st.color = s.color;
+      return;
+    }
+    st.top = s.y * 100 + "%"; st.width = s.w * 100 + "%";
+    if (s.kind === "mark") { st.height = s.h * 100 + "%"; st.background = s.color; }
+  }
+  const NAMES = { image: "Picture", text: "Text", mark: "Highlight" };
+  function pdPaint() {
+    const box = $("pdfStamps");
+    box.innerHTML = "";
+    for (const s of pd.items) {
+      if (s.page !== null && s.page !== pd.cur) continue;
+      const el = document.createElement("div");
+      el.className = "stamp " + s.kind; el.dataset.id = s.id;
+      const off = s.edit ? "Put the old text back" : "Remove";
+      const x = `<button class="off" title="${off}" aria-label="${off}"><svg><use href="#i-x"/></svg></button>`;
+      if (s.kind === "text") {
+        el.innerHTML = `<div contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Text"></div><button class="grab" title="Move" aria-label="Move. Use the arrow keys."><svg><use href="#i-grab"/></svg></button>${x}`;
+        el.firstChild.textContent = s.text;
+      } else {
+        el.tabIndex = 0; el.setAttribute("role", "group");
+        el.setAttribute("aria-label", NAMES[s.kind] + ". Arrow keys move it, Delete removes it.");
+        el.innerHTML = (s.kind === "image" ? `<img src="${s.preview}" alt="" draggable="false">` : "") + `<i></i>` + x;
+      }
+      pdStyle(el, s); box.append(el);
+    }
+    pdSelect(pd.on);
+  }
+  const pdEl = (s) => s && document.querySelector(`.stamp[data-id="${s.id}"]`);
+  const pdStampOf = (el) => pd.items.find((s) => s.id === el.dataset.id);
+  function pdSelect(s) {
+    if (pd.on && pd.on !== s && pd.on.kind === "text" && !pd.on.edit && !pd.on.text.trim()) {      // nothing was typed
+      const el = pdEl(pd.on);
+      pd.items = pd.items.filter((x) => x !== pd.on);
+      if (el) el.remove();
+    }
+    pd.on = s && pd.items.includes(s) ? s : null;
+    document.querySelectorAll(".stamp").forEach((el) => el.classList.toggle("on", !!pd.on && el.dataset.id === pd.on.id));
+    const inks = pd.on ? INKS[pd.on.kind] : pd.mode === "mark" ? INKS.mark : null, now = pd.on ? pd.on.color : pd.ink || "#ffe14d";
+    $("pdfOpts").hidden = !pd.on && !inks;
+    $("pdfColors").innerHTML = inks ? Object.entries({ ...inks, ...(inks[now] ? {} : { [now]: "Same" }) }).map(([c, name]) =>
+      `<button data-c="${c}" class="${c === now ? "on" : ""}" style="background:${c}" title="${name}" aria-label="${name}"></button>`).join("") : "";
+    $("pdfSizes").hidden = !pd.on || pd.on.kind !== "text";
+    if (pd.on && pd.on.kind === "text") $("pdfSize").textContent = Math.round(pd.on.size);
+    $("pdfAllRow").hidden = !pd.on || !!pd.on.edit; $("pdfAll").checked = !!pd.on && pd.on.page === null;
     pdMark();
   }
-  function pdAdd(r, kind) {
+  function pdMode(mode) {
+    pd.mode = mode; $("pdfPage").dataset.mode = mode;
+    $("pdfTools").querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    pdSelect(mode ? null : pd.on);
+  }
+  $("pdfTools").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) pdMode(pd.mode === b.dataset.mode ? "" : b.dataset.mode); });
+
+  let pdNo = 0;
+  function pdPut(s) {                        // add one thing, and remember how to take it back
+    s = { id: "n" + (++pdNo), page: pd.cur, ...s };
+    pdHold(s); pd.items.push(s); pd.on = s;
+    pd.undo.push(() => pdDrop(s));
+    pdPaint();
+    const el = pdEl(s), to = el && (s.kind === "text" ? el.firstChild : el);
+    if (to) {
+      to.focus({ preventScroll: true });
+      if (s.kind === "text") { const sel = getSelection(); sel.selectAllChildren(to); sel.collapseToEnd(); }
+    }
+    return s;
+  }
+  function pdDrop(s) {
+    if (!pd.items.includes(s)) return;
+    pd.items = pd.items.filter((x) => x !== s);
+    if (pd.on === s) pd.on = null;
+    pdPaint();
+    if (s.edit) pdTakeOut(s.edit.page);
+  }
+  function pdRemove(s) { pdDrop(s); pd.undo.push(async () => { pd.items.push(s); if (s.edit) await pdTakeOut(s.edit.page); pdPaint(); }); pdMark(); }
+  function pdAdd(r, name) {
     if (!r) return;
     if (r.error) { pdNote(r.error, true); return; }
-    const s = { ...r, kind, page: pd.cur, w: 0.3, x: 0, y: 0 };
-    if (kind === "Signature") { s.x = 0.6; s.y = 0.82; } else { s.x = 0.06; s.y = 0.04; }
-    pdHold(s); pd.stamps.push(s); pd.on = s; pdPaint(true);
+    pdMode("");
+    pdPut({ kind: "image", pic: r.id, ratio: r.ratio, preview: r.preview, w: 0.3, ...(name === "Signature" ? { x: 0.6, y: 0.82 } : { x: 0.06, y: 0.04 }) });
   }
-  const pdStampOf = (el) => pd.stamps.find((s) => s.id === el.dataset.id);
-  function pdRemove(s) { pd.stamps = pd.stamps.filter((x) => x !== s); pd.on = null; pdPaint(); }
-  $("pdfStage").addEventListener("pointerdown", (e) => {
-    const el = e.target.closest(".stamp");
-    if (!el) { if (pd.on) { pd.on = null; pdPaint(); } return; }
-    const s = pdStampOf(el);
-    if (e.target.closest("button")) { pdRemove(s); return; }
-    e.preventDefault();
-    const rc = $("pdfPage").getBoundingClientRect(), from = { x: e.clientX, y: e.clientY, s: { ...s } }, grow = e.target.tagName === "I";
-    pd.on = s; pdPaint(true);
-    const move = (m) => {
-      const dx = (m.clientX - from.x) / rc.width, dy = (m.clientY - from.y) / rc.height;
-      if (grow) s.w = Math.min(from.s.w + dx, 1 - s.x, (1 - s.y) * s.ratio * rc.height / rc.width); else { s.x = from.s.x + dx; s.y = from.s.y + dy; }
-      pdHold(s);
-      const now = document.querySelector(`.stamp[data-id="${s.id}"]`);
-      if (now) Object.assign(now.style, { left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%" });
-    };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); };
+  const pdText = (s) => pdPut({ kind: "text", text: "", size: 12, color: "#000000", font: "sans", ...s });
+
+  // --- change text that is already there ---
+  async function pdTakeOut(page) {           // tell Python which old lines are being replaced, and show the page again
+    const err = await api.pdf_take_out(pd.items.filter((s) => s.edit).map((s) => [s.edit.page, ...s.edit.at]));
+    pd.pages[page].thumb = null;
+    const url = await api.pdf_page(page, 1400);
+    if (url && pd.cur === page) $("pdfPrev").src = url;
+    const t = document.querySelector(`.thumb[data-i="${page}"] img`);
+    if (t) t.src = pd.pages[page].thumb = await api.pdf_page(page, 108) || t.src;
+    return err;
+  }
+  async function pdEdit(at) {
+    if (pd.wait) return;
+    pd.wait = true;
+    try {
+      const page = pd.cur, r = await api.pdf_line(page, at.x, at.y);
+      if (page !== pd.cur) return;
+      if (!r) { pdNote("There is no text there. A scanned page is a picture and cannot be edited."); return; }
+      if (r.error) { pdNote(r.error, true); return; }
+      pdMode("");
+      const s = pdPut({ kind: "text", text: r.text, x: r.x, y: r.y, size: r.size, color: r.color, font: r.font, bold: r.bold, italic: r.italic, edit: { page, at: r.at } });
+      const err = await pdTakeOut(page);
+      if (err) { pd.undo.pop(); pdDrop(s); pdNote(err, true); }
+    } finally { pd.wait = false; }
+  }
+
+  // --- mouse and keys on the page ---
+  const pdAt = (e) => { const r = $("pdfPage").getBoundingClientRect(); return { x: clampN((e.clientX - r.left) / r.width, 0, 1), y: clampN((e.clientY - r.top) / r.height, 0, 1) }; };
+  function pdDrag(e, move, done) {
+    const stop = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); };
+    const up = (u) => { stop(); if (done) done(u); };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  }
+  function pdDraw(e) {                       // the highlighter: drag a box, or click a line of text
+    const from = pdAt(e), page = pd.cur, el = document.createElement("div"), color = pd.ink || "#ffe14d";
+    const box = (p) => ({ x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), w: Math.abs(p.x - from.x), h: Math.abs(p.y - from.y) });
+    el.className = "stamp mark draft"; $("pdfStamps").append(el);
+    pdDrag(e, (m) => pdStyle(el, { kind: "mark", color, ...box(pdAt(m)) }), async (u) => {
+      el.remove();
+      let b = box(pdAt(u));
+      if (b.w < 0.01 && b.h < 0.01) {
+        const r = await api.pdf_line(page, from.x, from.y);
+        if (!r || r.error || page !== pd.cur) return;
+        b = { x: r.box[0], y: r.box[1], w: r.box[2], h: r.box[3] };
+      }
+      pdPut({ kind: "mark", color, ...b });
+      if (pd.mode === "mark") pdSelect(null);      // ready for the next one
+    });
+  }
+  $("pdfStage").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !pd.info) return;
+    const onPage = e.target.closest("#pdfPage");
+    if (pd.mode && onPage) {
+      e.preventDefault();
+      const at = pdAt(e);
+      if (pd.mode === "mark") pdDraw(e);
+      else if (pd.mode === "edit") pdEdit(at);
+      else { pdMode(""); pdText({ x: at.x, y: at.y + 4 / pd.pages[pd.cur].h }); }
+      return;
+    }
+    const el = e.target.closest(".stamp");
+    if (!el) { if (!e.target.closest("#pdfFields")) { pdSelect(null); pd.field = null; if (document.activeElement !== document.body) document.activeElement.blur(); } return; }
+    const s = pdStampOf(el);
+    if (!s || e.target.closest(".off")) return;
+    const typing = s.kind === "text" && !e.target.closest(".grab");
+    if (typing && pd.on === s) return;       // a click in the text puts the cursor there
+    e.preventDefault();
+    pdSelect(s);
+    const rc = $("pdfPage").getBoundingClientRect(), was = { ...s }, grow = e.target.tagName === "I";
+    let moved = false;
+    pdDrag(e, (m) => {
+      const dx = (m.clientX - e.clientX) / rc.width, dy = (m.clientY - e.clientY) / rc.height;
+      if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 3) return;
+      moved = true;
+      if (!grow) { s.x = was.x + dx; s.y = was.y + dy; }
+      else if (s.kind === "mark") { s.w = Math.min(was.w + dx, 1 - s.x); s.h = Math.min(was.h + dy, 1 - s.y); }
+      else s.w = Math.min(was.w + dx, 1 - s.x, (1 - s.y) * s.ratio * rc.height / rc.width);
+      pdHold(s);
+      const now = pdEl(s);
+      if (now) pdStyle(now, s);
+    }, () => { const now = pdEl(s); if (now) (typing && !moved ? now.firstChild : s.kind === "text" ? now.querySelector(".grab") : now).focus({ preventScroll: true }); });
   });
-  $("pdfStamps").addEventListener("focusin", (e) => {
-    const el = e.target.closest(".stamp"), s = el && pdStampOf(el);
-    if (s && s !== pd.on) { pd.on = s; pdPaint(true); }
-  });
-  $("pdfStamps").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pdRemove(pdStampOf(b.closest(".stamp"))); });
+  $("pdfStamps").addEventListener("focusin", (e) => { const el = e.target.closest(".stamp"), s = el && pdStampOf(el); if (s && s !== pd.on) pdSelect(s); if (s) pd.field = null; });
+  $("pdfStamps").addEventListener("input", (e) => { const s = pdStampOf(e.target.closest(".stamp")); if (s) { s.text = e.target.innerText.replace(/\r/g, "").replace(/\n$/, ""); pdMark(); } });
+  $("pdfStamps").addEventListener("click", (e) => { const b = e.target.closest(".off"); if (b) pdRemove(pdStampOf(b.closest(".stamp"))); });
   $("pdfStamps").addEventListener("keydown", (e) => {
     const s = pd.on, step = e.shiftKey ? 0.05 : 0.01, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!s || e.target.tagName === "BUTTON") return;
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); pdRemove(s); }
-    else if (e.key === "+" || e.key === "-") { s.w += e.key === "+" ? 0.02 : -0.02; pdHold(s); pdPaint(true); }
-    else if (go) { e.preventDefault(); s.x += go[0] * step; s.y += go[1] * step; pdHold(s); pdPaint(true); }
+    if (!s || e.target.classList.contains("off")) return;
+    if (e.target.isContentEditable) { if (e.key === "Escape") { e.target.blur(); pdSelect(null); } return; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); pdRemove(s); return; }
+    if (go) { s.x += go[0] * step; s.y += go[1] * step; }
+    else if ((e.key === "+" || e.key === "-") && s.kind === "image") s.w += e.key === "+" ? 0.02 : -0.02;
+    else return;
+    e.preventDefault(); pdHold(s); pdStyle(pdEl(s), s);
+  });
+  // These buttons must not take the cursor out of the text or the box that is being filled in.
+  for (const id of ["pdfColors", "pdfSizes", "pdfStash"]) $(id).addEventListener("pointerdown", (e) => e.preventDefault());
+  $("pdfColors").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (!pd.on || pd.on.kind === "mark") pd.ink = b.dataset.c;
+    if (pd.on) { pd.on.color = b.dataset.c; pdStyle(pdEl(pd.on), pd.on); }
+    pdSelect(pd.on);
+  });
+  $("pdfSizes").addEventListener("click", (e) => {
+    const b = e.target.closest("button"), s = pd.on;
+    if (!b || !s) return;
+    s.size = clampN(Math.round(s.size) + +b.dataset.step, 4, 144);
+    pdHold(s); pdStyle(pdEl(s), s); pdSelect(s);
   });
   $("pdfAll").onchange = (e) => { if (pd.on) { pd.on.page = e.target.checked ? null : pd.cur; pdPaint(); } };
   $("pdfLogo").onclick = async () => pdAdd(await api.pdf_logo(), "Logo");
+
+  // Everything on the pages, the way Python wants it.
+  const PLAIN = /^[\n\x20-\x7e\u00a0-\u00ff\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178]*$/;
+  async function pdOut() {
+    const out = [];
+    for (const s of pd.items) {
+      const { kind, page, x, y, w, h, color } = s;
+      if (kind === "image") out.push({ kind, id: s.pic, page, x, y, w });
+      else if (kind === "mark") out.push({ kind, page, x, y, w, h, color });
+      else if (!s.text.trim()) continue;
+      else if (PLAIN.test(s.text)) out.push({ kind, page, x, y, color, size: s.size, text: s.text, font: s.font, bold: !!s.bold, italic: !!s.italic });
+      else {                                 // other alphabets: the PDF's own fonts lack them, so they go in as a picture
+        const c = document.createElement("canvas"), g = c.getContext("2d"), k = 4, lines = s.text.split("\n"), p = pd.pages[page === null ? pd.cur : page];
+        g.font = faceOf(s, s.size * k);
+        c.width = Math.ceil(Math.max(...lines.map((l) => g.measureText(l).width)) + s.size * k * 0.4); c.height = Math.ceil(lines.length * s.size * 1.2 * k + s.size * k * 0.4);
+        g.font = faceOf(s, s.size * k); g.fillStyle = color;
+        lines.forEach((l, n) => g.fillText(l, 0, (n * 1.2 + rise(s)) * s.size * k));
+        const r = await api.pdf_sign(c.toDataURL("image/png"), false);
+        if (r.error) throw new Error(r.error);
+        out.push({ kind: "image", id: r.id, page, x, y: y - rise(s) * s.size / p.h, w: c.width / k / p.w });
+      }
+    }
+    return out;
+  }
+
+  // --- forms ---
+  async function pdFields() {
+    const p = pd.pages[pd.cur], info = pd.info;
+    pd.field = null; $("pdfFields").innerHTML = "";
+    p.fields = p.fields || await api.pdf_fields(p.i);
+    if (info !== pd.info || pd.cur !== p.i) return;
+    $("pdfFields").innerHTML = p.fields.map((f, n) => {
+      const v = pdValue(f), label = esc(f.tip || f.name);
+      if (f.kind === "check" || f.kind === "radio") return `<input type="checkbox" data-n="${n}" class="${f.kind === "radio" ? "round" : ""}" title="${label}" aria-label="${label}"${v === f.on ? " checked" : ""}>`;
+      if (f.kind === "choice") return `<select data-n="${n}" title="${label}" aria-label="${label}"><option value=""></option>${f.options.map(([k, t]) => `<option value="${esc(k)}"${v === k || v === t ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+      return f.lines ? `<textarea data-n="${n}" title="${label}" aria-label="${label}">${esc(v)}</textarea>`
+        : `<input data-n="${n}" title="${label}" aria-label="${label}" value="${esc(v)}"${f.max ? ` maxlength="${f.max}"` : ""}>`;
+    }).join("");
+    pdPlace();
+  }
+  const pdValue = (f) => f.name in pd.values ? pd.values[f.name] : f.value;
+  function pdPlace() {
+    const p = pd.info && pd.pages[pd.cur], k = p ? pdScale() : 1;
+    for (const el of $("pdfFields").children) {
+      const f = p.fields[el.dataset.n], [x, y, w, h] = f.box;
+      Object.assign(el.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%",
+        fontSize: Math.max(5, Math.min(11, f.lines ? 11 : h * p.h * 0.68) * k) + "px" });
+    }
+  }
+  function pdSetValue(f, v) {
+    pd.values[f.name] = v;
+    for (const el of $("pdfFields").children) {          // the same box can be on a page more than once
+      const o = pd.pages[pd.cur].fields[el.dataset.n];
+      if (o.name !== f.name) continue;
+      if (el.type === "checkbox") el.checked = v === o.on; else if (el.value !== v) el.value = v;
+    }
+    pdMark();
+  }
+  $("pdfFields").addEventListener("input", (e) => {
+    const f = pd.pages[pd.cur].fields[e.target.dataset.n];
+    pdSetValue(f, e.target.type === "checkbox" ? (e.target.checked || f.kind === "radio" ? f.on : "/Off") : e.target.value);
+  });
+  $("pdfFields").addEventListener("focusin", (e) => { pdSelect(null); pd.field = e.target.type === "checkbox" || e.target.tagName === "SELECT" ? null : e.target; });
+
+  // --- saved details in the PDF ---
+  // Made-up details that come with the practice form, for someone who has saved nothing yet.
+  const SAMPLE = { name: "Sample", items: Object.entries({ Name: "Maria Exemplo", "First name": "Maria", "Last name": "Exemplo", Birthday: "01/01/1990", Phone: "+000 000 000 000", Email: "maria@example.com",
+    Address: "Rua do Exemplo 1", Postcode: "0000-000", City: "Lisboa", Country: "Portugal", Company: "Exemplo Lda", "Tax number": "000000000", Website: "www.example.com", Blog: "blog.example.com" }).map(([label, value]) => ({ label, value })) };
+  const pdWho = () => pd.sampleWho ? SAMPLE : st.profiles[st.cur] || { name: "", items: [] };
+  function pdPills() {
+    const items = pdWho().items, have = items.filter((i) => i.value.trim());
+    $("pdfWho").innerHTML = st.profiles.map((p, n) => `<option value="${n}"${!pd.sampleWho && n === st.cur ? " selected" : ""}>${esc(p.name || "Unnamed")}</option>`).join("") +
+      (pd.info && pd.info.sample ? `<option value="sample"${pd.sampleWho ? " selected" : ""}>Sample</option>` : "");
+    $("pdfFill").hidden = !pd.info || !pd.info.form;
+    $("pdfStash").innerHTML = have.map((i) => `<button class="pill" data-n="${items.indexOf(i)}" title="${esc(i.value)}">${esc(i.label || i.value.slice(0, 18))}</button>`).join("")
+      || `<button class="pill" data-go title="Open Stash and save your name, phone, address and more">Add details</button>`;
+  }
+  $("pdfStash").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if ("go" in b.dataset) { setTool("stash"); return; }
+    const v = pdWho().items[b.dataset.n].value, active = document.activeElement;
+    if (pd.field && pd.field.isConnected) pdSetValue(pd.pages[pd.cur].fields[pd.field.dataset.n], pd.field.tagName === "TEXTAREA" ? v : v.replace(/\s*\n\s*/g, ", "));
+    else if (active && active.isContentEditable && active.closest(".stamp")) document.execCommand("insertText", false, v);
+    else if (pd.info) { pdMode(""); pdText({ text: v, x: 0.1, y: 0.1 }); }
+  });
+  // Which saved detail belongs in a box, going by the name of the box (English and Portuguese).
+  const words = (t) => " " + t.replace(/([a-z])([A-Z])/g, "$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
+  const KINDS = [["email", / (e ?mail|correio eletronico) /], ["blog", / blog /], ["website", / (website|web site|web page|homepage|url|site) /],
+    ["birth", / (birthday|birth ?date|date of birth|dob|data (de )?nascimento|nascimento) /], ["tax", / (nif|nipc|vat|tax (number|no|id)|contribuinte|numero fiscal) /],
+    ["phone", / (tele)?phone | (tel|telef|telefone|telemovel|mobile|cell|cellphone|contact number) /], ["postcode", / (post ?code|postal code|zip|zip code|codigo postal) /],
+    ["city", / (city|town|cidade|localidade) /], ["country", / (country|pais) /], ["address", / (address|morada|endereco|street) /],
+    ["first", / (first ?name|given name|forename|primeiro nome|nome proprio) /], ["last", / (last ?name|surname|family name|apelido|sobrenome) /], ["name", / (name|nome|full ?name) /]];
+  const FIRM = / (company|empresa|business|organi[sz]ation|organizacao|employer) /;
+  // Boxes about someone or something else stay empty.
+  const NOT_MINE = / (bank|banco|user|username|account|father|mother|pai|mae|spouse|conjuge|child|filho|emergency|emergencia|middle|file|area code|country code|line 2|address 2|contact (name|person)|(place|city|town|country|local) (of birth|de nascimento)|birth ?place|naturalidade) /;
+  function kindOf(t) {
+    if (NOT_MINE.test(t)) return null;
+    const kind = (KINDS.find(([, re]) => re.test(t)) || [null])[0];
+    return FIRM.test(t) ? (!kind || kind === "name" ? "company" : null) : kind;      // not my own e-mail in "company e-mail"
+  }
+  function pdMatch(f, items) {
+    // "form.page.address.f1_07" is a box called f1_07: the groups around it only say whose it is.
+    const at = words(f.name.split(".").pop() + " " + f.tip), have = items.filter((i) => i.value.trim() && i.label.trim());
+    const own = have.filter((i) => !kindOf(words(i.label)) && at.includes(words(i.label))).sort((a, b) => b.label.length - a.label.length)[0];
+    if (own) return own.value;
+    const of = (k) => (have.find((i) => kindOf(words(i.label)) === k) || {}).value, kind = kindOf(words(f.tip)) || kindOf(at);
+    if (!kind || NOT_MINE.test(words(f.name + " " + f.tip))) return null;
+    return of(kind) || (kind === "name" && of("first") && of("last") ? of("first") + " " + of("last") : null);
+  }
+  // Fills the empty boxes, and the ones filled from another profile. What the user typed stays.
+  async function pdFill() {
+    const info = pd.info, who = pdWho(), before = { ...pd.values }, was = { ...pd.filled };
+    if (!info || !info.form) return;
+    if (!who.items.some((i) => i.value.trim())) { pdNote(`${who.name || "This profile"} is empty. Add the details in Stash first.`); return; }
+    let n = 0, cleared = 0, cut = 0;
+    for (const p of pdLeft()) p.fields = p.fields || await api.pdf_fields(p.i);
+    if (info !== pd.info) return;
+    const done = new Set();
+    for (const f of pdLeft().flatMap((p) => p.fields)) {
+      if (done.has(f.name) || (f.kind !== "text" && f.kind !== "choice")) continue;
+      done.add(f.name);
+      const now = pdValue(f), mine = f.name in pd.filled && pd.filled[f.name] === now;
+      if (now.trim() && !mine) continue;
+      let v = pdMatch(f, who.items);
+      if (v && f.kind === "choice") { const o = f.options.find(([k, t]) => words(t) === words(v) || words(k) === words(v)); v = o ? o[0] : null; }
+      if (v) {
+        const first = v.split("\n")[0].trim();
+        v = f.lines ? v : v.replace(/\s*\n\s*/g, ", ");
+        if (f.max && v.length > f.max) { cut++; v = first.slice(0, f.max); }
+        pdSetValue(f, v); pd.filled[f.name] = v; n++;
+      }
+      else if (mine) { pdSetValue(f, ""); delete pd.filled[f.name]; cleared++; }
+    }
+    if (n || cleared) { pd.undo.push(() => { pd.values = before; pd.filled = was; pdFields(); }); pdMark(); }
+    pdNote(n ? `Filled ${n} ${n === 1 ? "box" : "boxes"} with ${who.name || "this profile"}. ${cut ? `${cut} ${cut === 1 ? "is" : "are"} too long for the box and got cut. ` : ""}Check them before you save.` : "No empty box matches this profile. Click a box, then a detail.");
+  }
+  $("pdfFill").onclick = pdFill;
+  $("pdfWho").onchange = (e) => {
+    pd.sampleWho = e.target.value === "sample";
+    if (!pd.sampleWho) { st.cur = +e.target.value; stPaint(); stSave(); }
+    pdPills(); pdFill();
+  };
 
   // --- the drawing pad ---
   const pad = { ctx: $("padInk").getContext("2d"), last: null };
@@ -1345,6 +1746,13 @@
     if (pd.busy) { pdNote("Wait until saving is finished.", true); return false; }
     return true;
   }
+  async function pdSample() {
+    if (!pdMayReplace()) return;
+    if (pd.info && (pd.items.length || Object.keys(pd.values).length) && !confirm("Open the practice form? Changes to the open PDF that you did not save are lost.")) return;
+    setTool("pdf"); await stLoad(); pdLoad(await api.pdf_sample());
+  }
+  $("pdfSample").onclick = pdSample;
+  $("stashTry").onclick = async () => { const had = pd.info; await pdSample(); if (pd.info !== had) pdFill(); };
   $("pdfOpen").onclick = async () => { if (pdMayReplace()) pdLoad(await api.pdf_open_dialog()); };
   function pdfDropped(items) {
     const f = (items || []).find((i) => !i.is_folder);
@@ -1358,16 +1766,12 @@
     const go = pdPicked();
     if (go.length >= pdLeft().length) return;
     go.forEach((p) => { p.gone = true; p.tick = false; });
-    pd.undo.push(go.map((p) => p.i)); pd.on = null;
+    pd.undo.push(() => { go.forEach((p) => { p.gone = false; }); pdThumbs(); pdShow(go[0].i); });
+    pd.on = null;
     const left = pdLeft();
     pdThumbs(); pdShow((left.find((p) => p.i >= pd.cur) || left[left.length - 1]).i);
   };
-  $("pdfUndo").onclick = () => {
-    const back = pd.undo.pop();
-    if (!back) return;
-    back.forEach((i) => { pd.pages[i].gone = false; });
-    pdThumbs(); pdShow(back[0]);
-  };
+  $("pdfUndo").onclick = () => { const back = pd.undo.pop(); if (back) back(); pdMark(); };
   $("pdfLevel").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -1380,14 +1784,24 @@
     const name = btn.textContent;
     pd.busy = true; $("pdfSteps").disabled = true; btn.textContent = "Saving…"; pdNote("");
     try {
-      const r = await api.pdf_save({ what, pages: pages.map((p) => p.i), level: pd.level || null, stamps: pd.stamps.map(({ id, page, x, y, w }) => ({ id, page, x, y, w })) });
+      const r = await api.pdf_save({ what, pages: pages.map((p) => p.i), level: pd.level || null, items: await pdOut(), values: pd.values });
       if (r.error) pdNote(r.error, true);
-      else if (r.same) pdNote("This PDF is already as small as it gets. Nothing was saved.");
+      else if (r.cancelled) pdNote("");
+      else if (r.original) {
+        pd.saved = true;
+        pdNote(`Saved in ${r.name} · ${r.after_text}`, false, r.path);
+        const b = document.createElement("button");
+        b.className = "link-btn"; b.textContent = "Restore"; b.title = "Put the original back, as it was when you opened it";
+        b.onclick = async () => { const err = await api.pdf_restore(); if (!err) pd.saved = false; pdNote(err || "The original is back. Your changes are still open here."); pdMark(); };
+        $("pdfNote").append(b);
+      } else if (r.same) pdNote("This PDF is already as small as it gets. Nothing was saved.");
       else if (what === "split") pdNote(`Saved ${plural(r.count, "PDF")} in ${r.name}.`, false, r.path);
-      else pdNote(`Saved ${r.name} · ${what === "save" ? r.before_text + " → " : ""}${r.after_text}`, false, r.path);
-    } finally { pd.busy = false; $("pdfSteps").disabled = false; btn.textContent = name; pdMark(); }
+      else pdNote(`Saved ${r.name} · ${what === "export" ? r.before_text + " → " : ""}${r.after_text}`, false, r.path);
+    } catch (e) { pdNote("The PDF could not be saved. Your changes are still here, so you can try again.", true); }
+    finally { pd.busy = false; $("pdfSteps").disabled = false; btn.textContent = name; pdMark(); }
   }
   $("pdfSave").onclick = () => pdSave("save", pdLeft(), $("pdfSave"));
+  $("pdfExport").onclick = () => pdSave("export", pdLeft(), $("pdfExport"));
   $("pdfExtract").onclick = () => pdSave("extract", pdPicked(), $("pdfExtract"));
   $("pdfSplit").onclick = () => pdSave("split", pdLeft(), $("pdfSplit"));
 
