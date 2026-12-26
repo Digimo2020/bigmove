@@ -36,6 +36,7 @@
   <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 15a3 3 0 0 1-3 3H9l-5 3v-5.5A3 3 0 0 1 4 15V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/><path d="M8.500 9.500h7M8.500 13h4"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="2.5"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 12h6M9 16h4"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
@@ -512,6 +513,25 @@
      </form>
      <ul class="card link-list" id="linkList"></ul>
      <div class="foot"><span class="stash-safe">Kept on this computer only.</span><button class="primary" id="linkAdd"><svg><use href="#i-plus"/></svg>Add</button></div>
+    </section>
+    <!-- The computer, its drives, cleaning -->
+    <section class="view view-pulse" aria-labelledby="pulseTitle">
+     <h1 id="pulseTitle" class="sr-only">Pulse</h1>
+     <div class="media-bar"><div class="seg" id="plPart" role="group" aria-label="Show"><button class="on" data-p="computer" aria-pressed="true">Computer</button><button data-p="drives" aria-pressed="false">Drives</button><button data-p="clean" aria-pressed="false">Clean</button></div></div>
+     <p class="cap-note" id="plNote" role="status" hidden></p>
+     <div class="pl-stack" id="plComputer"></div>
+     <div class="pl-stack" id="plDrives" hidden></div>
+     <div class="pl-stack" id="plClean" hidden>
+      <div class="card pl-rows">
+       <div><b>Temporary</b><span class="muted">Files that have not changed for a week</span><button class="btn" id="plScan">Search</button></div>
+       <div><b>Duplicates</b><span class="muted">Files with exactly the same content</span><button class="btn" id="plTwins"><svg><use href="#i-folder"/></svg>Folder</button></div>
+      </div>
+      <div class="card pl-run" id="plRun" hidden><span class="pill wait">Searching…</span><span class="num" id="plRunText"></span><button class="btn" id="plStop">Stop</button></div>
+      <div class="pl-stack" id="plResult"></div>
+     </div>
+     <div class="foot" data-for="computer"><span class="stash-safe">Nothing is sent. Serial numbers are left out.</span><button class="primary" id="plCopy" disabled title="Copy the whole list, ready to paste"><svg><use href="#i-copy"/></svg>Copy</button></div>
+     <div class="foot" data-for="drives" hidden><span class="stash-safe">The speed test removes its own file.</span><button class="btn" id="plAgain">Refresh</button></div>
+     <div class="foot" data-for="clean" hidden><span class="stash-safe" id="plSum"></span><button class="btn" id="plExtra" hidden title="Tick every copy except the oldest one">Extras</button><button class="primary" id="plGo" disabled><svg><use href="#i-trash"/></svg><span></span></button></div>
     </section>
   </main>
 

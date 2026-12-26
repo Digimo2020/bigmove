@@ -22,6 +22,7 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
    Folio has four places: whose details and how to save on the left, tools in a rail beside the page, pages down the right side, zoom below.
    Tools in the rail are an icon with one word. The first card on the left always shows the options of the chosen tool, so nothing covers the page.
    In Folio, **Save** changes the original and **Export** makes a new file. Export is the filled button, because it cannot lose anything.
+   Pulse has three parts behind one switch. Cleaning always goes in the same order: search, tick, confirm, Trash. Nothing is ticked by itself and nothing is deleted for good.
 5. One filled button per step. Everything else is outlined.
 6. The Activity panel is closed until it is opened, or until something goes wrong.
 
@@ -34,7 +35,7 @@ Digimo Toolbox is a small utility: open it, do one thing, close it. Every screen
 
 ## Words
 
-- The apps are called Shift, Snap, Hue, Morph, Folio and Stash. Change a name in both `tools.py` and `ui/app.js`.
+- The apps are called Shift, Snap, Hue, Morph, Folio, Stash, Depot, Hub and Pulse. Change a name in both `tools.py` and `ui/app.js`.
 - Tabs, buttons, headings and switches are one word. The menu of the Digimo icon may use two.
 - When one word is not enough, the full explanation goes in the tooltip (`title`).
 - Messages about safety, errors and what happens to a file stay full sentences. Never shorten those until they are unclear.

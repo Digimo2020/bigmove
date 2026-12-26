@@ -4,7 +4,7 @@
 
 [![Test and build](https://github.com/Digimo2020/digimo-toolbox/actions/workflows/build.yml/badge.svg)](https://github.com/Digimo2020/digimo-toolbox/actions/workflows/build.yml)
 
-**Eight small tools for everyday work on Windows and Mac: move files, take screen pictures, pick colors, change pictures, work on PDFs, fill in forms, and keep media and links together.**
+**Nine small tools for everyday work on Windows and Mac: move files, take screen pictures, pick colors, change pictures, work on PDFs, fill in forms, keep media and links together, and check the computer.**
 
 ### ⬇ [Download for Windows (DigimoToolbox-1.1.9.exe)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-1.1.9.exe) &nbsp;·&nbsp; ⬇ [Download for Mac (DigimoToolbox-Mac-1.1.9.zip)](https://github.com/Digimo2020/digimo-toolbox/releases/download/v1.1.9/DigimoToolbox-Mac-1.1.9.zip)
 
@@ -18,6 +18,7 @@
 | **Stash** | Keep your name, phone, address and other details, ready to put in a PDF | Filling in forms for several people or companies |
 | **Depot** (version 1.1.10) | Keep pictures, videos and sound in one place | Marketing, social media, anyone with files in many folders |
 | **Hub** (version 1.1.10) | Keep links to documents and websites, sorted in folders | Everyone, for example accounts and marketing |
+| **Pulse** (version 1.2.1) | See what is in the computer, check the drives, clean up old files | Anyone with a slow or full computer, and support |
 | **Chat** (version 1.1.11) | The team chat of Digimo Mail, inside the app | The Digimo team |
 
 **New here? Read the [team guide](user-docs/GUIDE.md).** It explains every tool step by step.
@@ -139,7 +140,7 @@ Digimo Toolbox picks the fastest method for the drives involved. These are measu
 
 Every change is tested automatically on **Windows and Mac** by GitHub ([see the runs](https://github.com/Digimo2020/digimo-toolbox/actions)):
 
-1. 194 tests of all eight tools. The copy and move tests cover identical copies with the system copier and with the plain loop, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel (also in the middle of a big file), full drive, bad destinations.
+1. 216 tests of all nine tools. The copy and move tests cover identical copies with the system copier and with the plain loop, file dates, keep both / replace / skip, instant same-drive move, move to another drive, originals kept after a failure, clean cancel (also in the middle of a big file), full drive, bad destinations.
 2. `Digimo Toolbox.exe` and `Digimo Toolbox.app` are built.
 3. Each built app is started with `--selftest`, which makes it copy and move real files and compare them.
 
@@ -189,6 +190,7 @@ Digimo Toolbox is made by **Kazi Fahim** at Digimo.
 | `pdftool.py` | Folio: draws pages with [pdfium](https://github.com/pypdfium2-team/pypdfium2), writes new files with [pypdf](https://github.com/py-pdf/pypdf). |
 | `stash.py` | Stash: the profiles with saved details, in `stash.json` next to the settings. |
 | `links.py` | Hub: the saved links, in `links.json` next to the settings. |
+| `pulse.py` | Pulse: reads the computer and its drives, tests their speed, finds old temporary files and duplicates, and moves what you choose to the Trash. |
 | `account.py` | Signing in with Digimo Mail for the chat: a code, a yes in the browser, and a token that opens the chat only. |
 | `media.py` | Depot: the media library, an ordinary folder. |
 | `ui/sample-form.pdf` | The practice form. `tests/make_sample_form.py` makes it. |

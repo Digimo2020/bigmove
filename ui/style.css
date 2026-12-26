@@ -110,10 +110,11 @@ body[data-tool="image"] .view-image,
 body[data-tool="pdf"] .view-pdf { display: grid; overflow: hidden; }
 body[data-tool="media"] .view-media,
 body[data-tool="links"] .view-links,
+body[data-tool="pulse"] .view-pulse,
 body[data-tool="stash"] .view-stash { display: flex; flex-direction: column; gap: var(--s2); }
 
 /* Everything above the action bar keeps a readable width when the window is made large. */
-.view-setup > *, .view-run > *, .view-done > *, .view-stash > *, .view-media > *, .view-links > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
+.view-setup > *, .view-run > *, .view-done > *, .view-stash > *, .view-media > *, .view-links > *, .view-pulse > * { flex: none; width: 100%; max-width: 768px; margin-inline: auto; }
 .view > .sr-only { width: 1px; }
 
 /* The action bar: always at the bottom of the window, main action on the right. */
@@ -662,9 +663,47 @@ body[data-imgmode="folder"] #batchStage { display: grid; }
 .link-go .muted { flex: 1; min-width: 0; font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-go .tag { flex: none; max-width: 140px; font-size: var(--t-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Pulse */
+.view-pulse [hidden] { display: none; }
+.pl-stack { display: flex; flex-direction: column; gap: var(--s2); }
+.pl-card h2 { margin-bottom: var(--s1); }
+.pl-card dl { margin: 0; }
+.pl-card dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s2); padding: 3px 0; }
+.pl-card dt { color: var(--muted); }
+.pl-card dd { margin: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.pl-card .bad-text dt { color: inherit; }
+.pl-head, .pl-line { display: flex; align-items: center; gap: var(--s2); }
+.pl-head h2 { margin: 0; }
+.pl-head svg { color: var(--muted); }
+.pl-head .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-s); }
+.pl-drive .cap-bar { margin: var(--s2) 0 var(--s1); }
+.pl-line { flex-wrap: wrap; font-size: var(--t-s); }
+.pl-line .muted { flex: 1 1 auto; }
+.pl-line .btn { margin-left: auto; }
+.pl-line b, .num { font-variant-numeric: tabular-nums; }
+.pl-speed { white-space: nowrap; }
+.pl-health { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-s); font-weight: 600; color: var(--muted); }
+.pl-health::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pl-health.ok { color: var(--accent); }
+.pl-health.warn, .pl-health.bad { color: var(--bad); }
+.pl-rows { padding: 0; }
+.pl-rows > div { display: grid; grid-template-columns: 96px minmax(0, 1fr) 96px; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); }
+.pl-rows > div + div { border-top: 1px solid var(--line); }
+.pl-run { display: flex; align-items: center; gap: var(--s2); }
+.pl-run .num { flex: 1; }
+.pl-list { list-style: none; margin: 0; padding: 0; }
+.pl-list li { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s3); min-height: 32px; }
+.pl-list li + li { border-top: 1px solid var(--line); }
+.pl-list label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); min-height: 32px; cursor: pointer; }
+.pl-list input { flex: none; margin: 0; accent-color: var(--accent); }
+.pl-list label .muted { flex: 1; min-width: 0; font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-group b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-list .pl-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.pl-list .pl-path + .muted { flex: none; }
+
 /* ---------- Less room ---------- */
 /* Tab names go first: the open tab keeps its name, the others keep icon and tooltip. */
-@container main (max-width: 680px) {
+@container main (max-width: 740px) {
   .tab[aria-selected="false"] span { display: none; }
 }
 /* Then the two columns become one that scrolls. */

@@ -24,6 +24,7 @@ import account
 import links
 import media
 import pdftool
+import pulse
 import lang
 import settings
 import stash
@@ -32,7 +33,7 @@ import tray
 if sys.platform == "darwin":
     import tray_mac
 
-VERSION = "1.2.0"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
+VERSION = "1.2.1"   # raise the last number each release; after 10 it rolls over (1.0.10 -> 1.1.0)
 
 
 def resource(*parts):
@@ -55,6 +56,8 @@ class Api:
         self._img_stem = "picture"
         self.batch = imagebatch.Batch()      # the folder convert of the Image tool
         self._pdf = None                     # the PDF that is open in the PDF tool
+        self._cleaner = pulse.Cleaner()      # the search for temporary files and copies in Pulse
+        self._pulse_links = {}
         self._stamps = {}                    # its signatures and logos: id -> Pillow picture
 
     def _dialog(self, kind):
@@ -842,6 +845,55 @@ class Api:
         os.makedirs(media.folder(), exist_ok=True)
         self._open(media.folder())
 
+    # ---------- Pulse: the computer, its drives, cleaning ----------
+    def pulse_computer(self):
+        got = pulse.computer()
+        self._pulse_links = dict(got["links"])
+        return dict(got, links=list(self._pulse_links))
+
+    def pulse_link(self, name):
+        address = self._pulse_links.get(name)
+        if address and address.startswith("https://"):
+            webbrowser.open(address)
+        elif address and sys.platform == "win32":
+            os.startfile(address)
+        elif address:
+            subprocess.Popen(["open", address])
+
+    def pulse_drives(self):
+        return pulse.drives()
+
+    def pulse_speed(self, path):
+        if self.queue.busy():
+            return {"error": "Wait until the copying is finished. It would change the result."}
+        try:
+            return pulse.speed(path)
+        except (OSError, ValueError, TypeError) as e:
+            return {"error": str(e) if isinstance(e, ValueError) else "Could not test this drive: %s" % (getattr(e, "strerror", None) or e)}
+
+    def pulse_scan(self):
+        self._cleaner.start()
+
+    def pulse_twins(self):
+        picked = self._dialog(webview.FileDialog.FOLDER)
+        if picked and not pulse.has_bin(picked["path"]):
+            return {"error": "This drive has no Recycle Bin, so files there cannot be cleaned up safely."}
+        if picked:
+            self._cleaner.start(picked["path"])
+        return picked
+
+    def pulse_status(self):
+        return self._cleaner.status()
+
+    def pulse_stop(self):
+        self._cleaner.stop()
+
+    def pulse_clean(self, names):
+        return self._cleaner.clean_junk(names)
+
+    def pulse_clean_twins(self, paths):
+        return self._cleaner.clean_twins(paths)
+
     def language(self, computer="en"):
         """The language to show: the one chosen, or the one of the computer the first time."""
         chosen = settings.load()["language"] or ("pt" if str(computer).lower().startswith("pt") else "en")
@@ -926,6 +978,7 @@ def selftest():
             store = account.keyring.get_keyring()      # proves the system's safe place for the sign-in is packed in
             assert store.priority >= 1, "no safe place for the sign-in: " + repr(store)
             assert os.path.isfile(account.certifi.where()), "missing the list for secure connections"
+            assert pulse.drives() and pulse.computer()["groups"], "Pulse cannot read this computer"
             assert lang.words()["Save"] == "Guardar", "the Portuguese list is not packed"
             import annotate                            # proves the note shapes, colors and Image tool are packed in
             assert annotate.norm_rect((9, 8), (2, 1)) == (2, 1, 9, 8)
