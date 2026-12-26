@@ -2,9 +2,9 @@
 
 Digimo Toolbox is one small app with eight tools for everyday office work. It runs on Windows and on Mac. This guide says what each tool is for, who it helps and how to use it.
 
-Written for version 1.1.10. Made by **Kazi Fahim** at Digimo: [GitHub](https://github.com/Digimo2020), [LinkedIn](https://www.linkedin.com/in/fahimdigital).
+Written for version 1.2.1. Made by **Kazi Fahim** at Digimo: [GitHub](https://github.com/Digimo2020), [LinkedIn](https://www.linkedin.com/in/fahimdigital).
 
-## The eight tools
+## The nine tools
 
 | Tool | Use it to | Helpful for |
 |---|---|---|
@@ -16,6 +16,7 @@ Written for version 1.1.10. Made by **Kazi Fahim** at Digimo: [GitHub](https://g
 | [**Stash**](#stash-keep-details-for-forms) | Keep details that you type in forms again and again | Anyone who fills in forms for several people or companies |
 | [**Depot**](#depot-keep-your-media-together) | Keep pictures, videos and sound in one place | Marketing, social media |
 | [**Hub**](#hub-open-your-important-links) | Keep links to documents and websites, sorted in folders | Everyone |
+| [**Pulse**](#pulse-check-your-computer) | See what is in your computer, check its drives, clean up old files | Anyone with a slow or full computer, and support |
 | [**Chat**](#chat-write-with-your-team) | The team chat of Digimo Mail, inside the app | The Digimo team |
 
 ## Install the app
@@ -148,6 +149,39 @@ New to Folio? Click **Sample** for a practice form.
 - To make a new folder, type a new name in **Folder**. A folder without links disappears by itself.
 - Your links are on your computer only. Other people do not see them.
 - A link does not give access. To open a private document, you still need permission from its owner.
+
+## Pulse: check your computer
+
+Pulse has three parts. Nothing it reads leaves your computer.
+
+**Computer** lists the model, system, processor, memory, graphics card and screens. On Windows it also lists the mainboard, chipset, BIOS and main drivers, and any device that reports a problem.
+
+- Click **Copy** to paste the list into a message to support. Serial numbers are left out.
+- The buttons under **Downloads** open the official pages for your system and the maker of your computer.
+
+**Drives** shows how full each drive is and how healthy it is:
+
+| Word | What it means |
+|---|---|
+| **Good** | The drive reports no problems |
+| **Watch** | The drive reports wear or errors. Keep a copy of your files |
+| **Failing** | Copy your files to another drive now |
+| **Unknown** | The drive does not tell. This is common for drives in a USB box |
+
+Click **Speed** to measure how fast a drive writes and reads. It takes about 6 seconds and needs 2 GB of free space. The app removes its test file.
+
+**Clean** finds files you may not need:
+
+1. Next to **Temporary**, click **Search** to find old files that programs left behind. Or next to **Duplicates**, click **Folder** and choose where to look for files with the same content.
+2. Tick what you want to remove. Nothing is ticked for you. For duplicates, **Extras** ticks every copy except the oldest one.
+3. Click **Trash** (on Windows, **Recycle Bin**) and confirm.
+
+- Nothing is deleted for good. You can put files back until you empty the Trash.
+- You get the space back only after you empty the Trash.
+- One copy of every duplicate always stays.
+- Before you remove a duplicate, check its folder. A program or a project may need the file in that place.
+- Close your other programs before you clean **Caches**. They may start a little slower the first time.
+- On Windows, USB sticks and network drives have no Recycle Bin, so Pulse does not clean them.
 
 ## Language: Portuguese or English
 

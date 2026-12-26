@@ -126,7 +126,7 @@
   addEventListener("dragenter", (e) => {
     // files dragged in while another tool is open: go to Shift, which takes them
     const tl = body.dataset.tool;
-    if (carriesFiles(e) && !["move", "image", "pdf", "stash", "media", "links"].includes(tl) && body.dataset.view === "setup") setTool("move");
+    if (carriesFiles(e) && !["move", "image", "pdf", "stash", "media", "links", "pulse"].includes(tl) && body.dataset.view === "setup") setTool("move");
     if (carriesFiles(e) && tl === "image") { dragDepth++; $("imgStage").classList.add("drop-on"); $("batchStage").classList.add("drop-on"); }
     if (carriesFiles(e) && tl === "pdf") { dragDepth++; $("pdfStage").classList.add("drop-on"); }
     if (carriesFiles(e) && tl === "media") { dragDepth++; $("mediaList").parentNode.classList.add("drop-on"); }
@@ -141,7 +141,7 @@
   addEventListener("drop", (e) => { e.preventDefault(); const z = dropZone; endDrag(); dropZone = z; });
 
   window.bmDropped = async (items) => {
-    if (["stash", "links"].includes(body.dataset.tool)) return;
+    if (["stash", "links", "pulse"].includes(body.dataset.tool)) return;
     if (body.dataset.tool === "image") { imgDropped(items); return; }
     if (body.dataset.tool === "pdf") { pdfDropped(items); return; }
     if (body.dataset.tool === "media") { mdAdd(items.map((i) => i.path)); return; }
@@ -573,8 +573,9 @@
     { id: "stash", name: "Stash", what: "Details", icon: "#i-card", desc: "Your name, phone, address and more, ready to put in a PDF." },
     { id: "media", name: "Depot", what: "Media", icon: "#i-media", desc: "Your pictures, videos and sound in one place, on this computer." },
     { id: "links", name: "Hub", what: "Links", icon: "#i-link", desc: "Your documents and websites, sorted in folders, one click away." },
+    { id: "pulse", name: "Pulse", what: "Computer", icon: "#i-pulse", desc: "What is in this computer, how its drives are doing, and what can be cleaned up." },
   ];
-  const MAX_TABS = 8;
+  const MAX_TABS = 9;
 
   function setTool(id, focus) {
     setMode("tools");
@@ -595,6 +596,7 @@
     if (id === "stash") stLoad();
     if (id === "media") mdLoad();
     if (id === "links") lkLoad();
+    if (id === "pulse") plShow();
     if (id === "move") requestAnimationFrame(drawChart);
   }
   window.bmOpenTool = (id) => setTool(id);      // the menu bar and tray open a tool directly
@@ -2159,6 +2161,138 @@
     chAsk(heard ? "" : "Signed out here. Digimo Mail did not answer, so this computer may still be in its list.");
   };
   document.querySelector(".dock-tabs").addEventListener("click", (e) => { const b = e.target.closest(".dock-btn"); if (b) setMode(b.dataset.mode); });
+
+  // ---------- Pulse: the computer, its drives, cleaning ----------
+  const pulse = { part: "computer", computer: null, drives: null, speeds: new Map(), testing: null, timer: null, twins: false, found: null, ticked: new Set(), busy: false };
+  const plMac = /Mac/.test(navigator.platform);
+  const plBin = plMac ? "Trash" : "Recycle Bin";
+  function plNote(text, bad) { const n = $("plNote"); n.textContent = text || ""; n.hidden = !text; n.classList.toggle("bad", !!bad); }
+  const plFill = (el, html) => { el.innerHTML = html; el.setAttribute("aria-busy", "false"); };
+  // "Apple M4 · 10 cores": the name stays as it is, our own words follow the language
+  const plParts = (v) => v.split(" · ").map((t) => [t, /^\d+ (cores|cycles|of \d+ slots)$|^\d+% charged$/.test(t)]);
+  async function plShow() {
+    if (!api || !api.pulse_computer) return;
+    for (const b of $("plPart").children) { const on = b.dataset.p === pulse.part; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    for (const [p, id] of [["computer", "plComputer"], ["drives", "plDrives"], ["clean", "plClean"]]) $(id).hidden = p !== pulse.part;
+    for (const el of document.querySelectorAll(".view-pulse [data-for]")) el.hidden = el.dataset.for !== pulse.part;
+    if (pulse.part === "computer" && !pulse.computer) {
+      plFill($("plComputer"), `<p class="empty">Reading…</p>`);
+      pulse.computer = await api.pulse_computer();
+      plFill($("plComputer"), pulse.computer.groups.map((g) => `<div class="card pl-card"><h2>${esc(g.title)}</h2><dl>` +
+        g.rows.map(([k, v]) => `<div${k === "Problem" ? ' class="bad-text"' : ""}><dt>${esc(k)}</dt><dd>${plParts(v).map(([t, own]) => `<span${own ? "" : ' translate="no"'}>${esc(t)}</span>`).join(" · ")}</dd></div>`).join("") + `</dl></div>`).join("") +
+        `<div class="card pl-card"><h2>Downloads</h2><div class="pills">` + pulse.computer.links.map((n) => `<button class="pill" data-link="${esc(n)}">${esc(n)}</button>`).join("") + `</div></div>`);
+      $("plCopy").disabled = false;
+    }
+    if (pulse.part === "drives" && !pulse.drives) plDrives();
+    if (pulse.part === "clean") plPaint();
+  }
+  async function plDrives() {
+    if (!pulse.drives) plFill($("plDrives"), `<p class="empty">Reading…</p>`);
+    pulse.drives = await api.pulse_drives();
+    plPaintDrives();
+  }
+  const PL_HEALTH = { good: ["Good", "ok"], watch: ["Watch", "warn"], bad: ["Failing", "bad"], "": ["Unknown", ""] };
+  const PL_WHY = { good: "The drive reports no problems.", watch: "The drive reports wear or errors. Keep a copy of your files.",
+    bad: "The drive reports that it is failing. Copy your files to another drive now.", "": "This drive does not tell its health. Many drives in a USB box do not." };
+  function plPaintDrives() {
+    plFill($("plDrives"), pulse.drives.map((d, n) => {
+      const [word, tone] = PL_HEALTH[d.health], full = d.used / d.total, sp = pulse.speeds.get(d.path);
+      const facts = [d.kind, d.temperature ? d.temperature + " °C" : "", d.wear != null ? `${d.wear}% worn` : "", d.hours ? `${d.hours} hours` : "", d.errors ? `${d.errors} errors` : ""].filter(Boolean);
+      return `<div class="card pl-card pl-drive"><div class="pl-head"><svg><use href="#i-drive"/></svg><h2 ${d.name === "Main drive" ? "" : 'translate="no"'}>${esc(d.name)}</h2><span class="muted" translate="no">${esc(d.model)}</span>` +
+        `<span class="pl-health ${tone}" title="${PL_WHY[d.health]}">${word}</span></div>` +
+        `<div class="cap-bar"><span class="${full > .9 ? "cap-add over" : "cap-add"}" style="width:${full * 100}%"></span></div>` +
+        `<div class="pl-line"><span>${bytes(d.free)} free of ${bytes(d.total)}</span></div>` +
+        (d.health === "watch" || d.health === "bad" ? `<p class="bad-text">${PL_WHY[d.health]}</p>` : "") +
+        `<div class="pl-line"><span class="muted">${facts.map((f) => `<span>${esc(f)}</span>`).join(" · ")}</span>` +
+        (sp ? `<span class="pl-speed"><span>Write</span> <b>${bytes(sp.write)}/s</b> <span>Read</span> <b>${bytes(sp.read)}/s</b></span>` : "") +
+        `<button class="btn" data-speed="${n}"${pulse.testing !== null ? " disabled" : ""} title="Write and read one temporary file, about 6 seconds">${pulse.testing === n ? "Testing…" : "Speed"}</button></div></div>`;
+    }).join("") || `<p class="empty">Empty</p>`);
+  }
+  $("plPart").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { pulse.part = b.dataset.p; plNote(""); plShow(); } });
+  $("plComputer").addEventListener("click", (e) => { const b = e.target.closest("[data-link]"); if (b) api.pulse_link(b.dataset.link); });
+  $("plCopy").onclick = async () => {
+    const bad = await api.copy_text(pulse.computer.groups.map((g) => tr(g.title) + "\n" + g.rows.map(([k, v]) => `${tr(k)}: ${plParts(v).map(([t, own]) => own ? tr(t) : t).join(" · ")}`).join("\n")).join("\n\n"));
+    plNote(bad ? "Not copied: " + bad : "Copied.", !!bad);
+  };
+  $("plAgain").onclick = () => { plNote(""); plDrives(); };
+  $("plDrives").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-speed]");
+    if (!b || pulse.testing !== null) return;
+    pulse.testing = +b.dataset.speed; plNote(""); plPaintDrives();
+    const d = pulse.drives[pulse.testing], r = await api.pulse_speed(d.path);
+    pulse.testing = null;
+    if (r.error) plNote(r.error, true); else pulse.speeds.set(d.path, r);
+    plPaintDrives();
+  });
+
+  // cleaning: search first, tick, then move to the Trash. Nothing is ticked by itself.
+  const PL_JUNK = { Caches: "Copies that programs keep to be faster. They make them again.", Logs: "Reports of programs.", Temporary: "Leftovers of programs." };
+  function plPaint() {
+    const f = pulse.found, box = $("plResult");
+    if (!f) plFill(box, "");
+    else if (!f.length) plFill(box, `<div class="card pl-card"><p class="empty">${pulse.twins ? "No duplicates found." : "Nothing to clean."}</p></div>`);
+    else if (!pulse.twins) plFill(box, `<ul class="card pl-list">` + f.map((k) => `<li><label><input type="checkbox" data-k="${esc(k.name)}"${pulse.ticked.has(k.name) ? " checked" : ""}><b>${esc(k.name)}</b><span class="muted">${PL_JUNK[k.name] || ""}</span><span class="num">${bytes(k.bytes)}</span></label></li>`).join("") + `</ul>`);
+    else plFill(box, f.map((g) => `<ul class="card pl-list"><li class="pl-group"><b translate="no">${esc(g.files[0].path.split(/[\\/]/).pop())}</b><span class="num">${bytes(g.bytes)}</span></li>` +
+      g.files.map((x) => `<li><label><input type="checkbox" data-k="${esc(x.path)}"${pulse.ticked.has(x.path) ? " checked" : ""}><span class="pl-path" translate="no" title="${esc(x.path)}">&lrm;${esc(x.path)}</span><span class="muted">${new Date(x.mtime * 1000).toLocaleDateString("en-CA")}</span></label>` +
+        `<button class="icon-btn" data-see="${esc(x.path)}" title="Show in folder" aria-label="Show in folder"><svg><use href="#i-open"/></svg></button></li>`).join("") + `</ul>`).join(""));
+    $("plExtra").hidden = pulse.part !== "clean" || !pulse.twins || !f || !f.length;
+    plSum();
+  }
+  function plSum() {
+    const f = pulse.found || [];
+    let size = 0;
+    if (pulse.twins) for (const g of f) for (const x of g.files) size += pulse.ticked.has(x.path) ? g.bytes : 0;
+    else for (const k of f) size += pulse.ticked.has(k.name) ? k.bytes : 0;
+    pulse.size = size;
+    $("plSum").textContent = pulse.ticked.size ? bytes(size) + " chosen" : "Nothing is deleted for good. You can put it back.";
+    $("plGo").disabled = !pulse.ticked.size || pulse.busy;
+    $("plGo").querySelector("span").textContent = plBin;
+  }
+  function plBusy(on) {
+    pulse.busy = on;
+    $("plScan").disabled = $("plTwins").disabled = on;
+    plSum();
+  }
+  function plSearch(twins) {
+    pulse.twins = twins; pulse.found = null; pulse.ticked.clear(); plNote(""); plPaint(); plBusy(true);
+    $("plRun").hidden = false;
+    clearInterval(pulse.timer);
+    pulse.timer = setInterval(async () => {
+      const s = await api.pulse_status();
+      if (!s) return;
+      $("plRunText").textContent = `${plural(s.files, "file")} · ${bytes(s.bytes)}`;
+      if (!s.done || !pulse.timer) return;
+      clearInterval(pulse.timer); pulse.timer = null;
+      $("plRun").hidden = true;
+      if (s.error) plNote(s.error, s.error !== "Stopped");
+      else { pulse.found = s.found; if (s.more) plNote(`Showing the 200 biggest. ${s.more} more are smaller.`); }
+      plBusy(false); plPaint();
+    }, 250);
+  }
+  $("plScan").onclick = async () => { await api.pulse_scan(); plSearch(false); };
+  $("plTwins").onclick = async () => {
+    const r = await api.pulse_twins();
+    if (r && r.error) plNote(r.error, true); else if (r) plSearch(true);
+  };
+  $("plStop").onclick = () => api.pulse_stop();
+  $("plExtra").onclick = () => { pulse.ticked = new Set(pulse.found.flatMap((g) => g.files.slice(1).map((x) => x.path))); plPaint(); };
+  $("plResult").addEventListener("change", (e) => {
+    const k = e.target.dataset.k;
+    if (e.target.checked) pulse.ticked.add(k); else pulse.ticked.delete(k);
+    const g = pulse.twins && pulse.found.find((x) => x.files.some((y) => y.path === k));
+    if (g && g.files.every((x) => pulse.ticked.has(x.path))) { pulse.ticked.delete(k); e.target.checked = false; plNote("One copy always stays."); } else plNote("");
+    plSum();
+  });
+  $("plResult").addEventListener("click", (e) => { const b = e.target.closest("[data-see]"); if (b) api.reveal(b.dataset.see); });
+  $("plGo").onclick = async () => {
+    if (!confirm(tr(`Move ${bytes(pulse.size)} to the ${plBin}? You can put it back from there.`))) return;
+    plBusy(true); plNote("Moving…");
+    const r = await (pulse.twins ? api.pulse_clean_twins : api.pulse_clean)([...pulse.ticked]);
+    const s = await api.pulse_status();
+    pulse.found = s && s.found; pulse.ticked.clear(); pulse.drives = null;
+    plBusy(false); plPaint();
+    plNote([`Moved ${bytes(r.bytes)} to the ${plBin}.`, r.moved ? "Empty it to get the space back." : "", r.kept ? `${plural(r.kept, "file")} stayed, because a program uses them or they changed.` : ""].filter(Boolean).join(" "), !!r.kept);
+  };
 
   // ---------- language ----------
   function showLang(code) {
